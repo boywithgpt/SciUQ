@@ -4,4 +4,4 @@ OpenCode is the proposed single research entry point. The seven research roles a
 
 No agent is a scientific authority or a runtime dependency. The initial scope is general-purpose mathematical research using public synthetic benchmarks. AI may draft research tasks and code; mathematical specifications, independent numerical verification and human review govern acceptance. See [AGENTS.md](../AGENTS.md).
 
-The configuration has been created but local model access, permission enforcement and end-to-end delegation have not yet been verified.
+See the [role permissions and local checks](OPENCode_SETUP.md#5-permissions-and-scientific-gates) for output paths, approval prompts and a PowerShell example. Use `/uq-smoke` separately to check model access and delegation.
