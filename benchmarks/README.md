@@ -1,10 +1,33 @@
-# Mathematical benchmark suite
+# 公开合成基准与手算示例
 
-Planned synthetic benchmarks only; no implemented tests or verified results yet.
+以下是自行构造、可手算的无量纲数学例。它们用于检验推断对象和数据组织，不含实际燃料参数、运行数据或应用验收阈值。数值研究算法尚未实现，以下结果是解析预期。
 
-- Linear Gaussian model: analytical moments and distribution.
-- Ishigami function: nonlinear sensitivity indices.
-- Sobol G-function: sensitivity reference values.
-- Normal-normal Bayesian model: analytical posterior.
+## 1. 相同的名义结果，不同的输出不确定性
 
-For each benchmark, independently verify the reference definition, domain, input distributions and expected values, then predeclare acceptance criteria. Statistical tests must account for sampling variability rather than demand exact equality from random estimates.
+给定输入 $x=0$，函数 $f(x)=10+2x+x^2$ 和常数函数 $b(x)=10$ 都输出 10。仅看这个结果无法区分两者如何响应输入变化。
+
+额外规定合成输入 $X$ 取 $-1,0,1$，对应概率为 $1/4,1/2,1/4$。逐项代入得到
+
+| 输入 | 概率 | $f(X)$ | $b(X)$ |
+| ---: | ---: | ---: | ---: |
+| −1 | 1/4 | 9 | 10 |
+| 0 | 1/2 | 10 | 10 |
+| 1 | 1/4 | 13 | 10 |
+
+$f$ 的加权均值为 $10.5$，二阶原点矩为 $112.5$，方差为 $112.5-10.5^2=2.25$，标准差为 $1.5$。常数模型的输出标准差为零。两者的物理偏差都未知。不能把示例的标准差移植到某个真实计算结果上。
+
+## 2. 工况权重决定总体含义
+
+令组 A 输出服从上表中的 $f(X)$ 分布。组 B 在同一个合成输入上取 $f(X)+4$。若目标总体规定两组概率各半，则总体均值为 $12.5$，组内方差平均为 $2.25$，组间均值方差为 $4$，总方差为 $6.25$。若只知道发生过 A 和 B，两组相对频率未知，不能从两个标签推得各半。可以分别报告两组结果和已列情景的范围。
+
+## 3. 路径、配对和模型对照
+
+- 两条等概率轨迹分别为 $(0,2)$、$(2,0)$。每条轨迹的峰值都是 2，平均轨迹的峰值是 1。交换聚合顺序改变了待估量。
+- 另取十条等概率路径。第一条仅在第一个时点越出给定带，第二条仅在第二个时点越出，其余都在带内。两个时点各自覆盖 9/10，整条路径同时覆盖 8/10。
+- 对同一输入，模型 M2 定义为 M1 的结果加 1。配对差恒为 1，方差为零。若误把两组配对输出当成独立样本，便丢失了共同输入造成的协方差。这个例子没有给出哪个模型更接近物理现实。
+
+## 4. 清单核对与后续测试
+
+[合成研究清单](study.example.json)只登记记录定义和问题关系。运行 `python ai_research/plan_study.py benchmarks/study.example.json`，核对不同目标是否保留不同的证据缺口。对这些标签的测试不能替代上面解析预期的独立数值验证。
+
+未来保留线性高斯、Ishigami、Sobol G 函数和正态共轭基准，用于核查传播、非线性敏感性、输入依赖假设及后验推断。实现前按[研究协议](../docs/RESEARCH_PROTOCOL.md)另行登记数学定义和验收依据。

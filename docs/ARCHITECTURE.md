@@ -1,21 +1,31 @@
-# Architecture
+# 系统设计
 
-## Separation of responsibilities
+SciUQ 研究的是燃料性能计算结果的不确定性。求解器、研究数据、数值估计和 AI 辅助分别管理。先支持已有输出的整理，再按证据增加重算、分析和验证能力。
 
-Research support (optional AI) -> human-reviewed mathematical specification -> independent numerical library -> verification evidence -> human-approved conclusion.
+## 数据关系
 
-The numerical library is a general-purpose scientific computing component. It has no dependency on AI services, prompts, agent orchestration or network access for its mathematical operations.
+| 层次 | 保留的标识与含义 |
+| --- | --- |
+| 模型 | 程序、版本、物理模型选择、参数集、耦合接口、适用对象 |
+| 工况 | 工况编号、边界与历史、哪些条件固定、哪些条件仍有不确定性 |
+| 计算 | 运行编号、输入样本编号、独立单位、重复编号、随机种子、数值设置、状态与失败原因 |
+| 响应 | 响应编号、量名、单位、时空支持、提取和对齐规则、原始结果引用 |
+| 观测 | 独立实验单位、测量定义、误差资料、与计算的映射和校准或评价用途 |
+| 研究问题 | 选用哪些计算和响应、目标对象、条件或总体、汇总量、证据、限制与预声明判据 |
 
-## Proposed layout
+一组记录可被多个问题引用。只有明确存在的模型、工况和响应组合才能进入分析，不能自动补齐缺失组合。耦合程序必须传递样本关系，跨模型比较必须保留共同输入标识。一个文件、一个时间点或一个网格点都不必然对应一个独立样本。
 
-- `src/sciuq/`: numerical library; probability, sampling, propagation, sensitivity, Bayesian methods, surrogates, diagnostics.
-- `benchmarks/`: public synthetic mathematical reference problems.
-- `tests/`: unit, numerical, statistical and regression tests.
-- `research/`: source records, mathematical notes and decision logs.
-- `docs/`: specifications, verification records and user documentation.
-- `ai_research/`: optional prompts and research procedures; never imported by the numerical core.
+## 现有组件
 
-No numerical modules are implemented at present. Interfaces and dependencies will be selected after Phase 0 review.
+- [研究清单工具](../ai_research/plan_study.py)核对公开合成元数据和问题引用，输出需要进一步核实的证据。记录级别可代表一组同设计的运行。它不解析求解器文件，不判断科学假设是否成立。
+- [OpenCode 配置](../opencode.json)负责研究组织。研究笔记、审稿记录和模型连通性检查与数值结果分开存放。
+- [合成基准](../benchmarks/README.md)给出数学反例与预期，供后续独立核对。
 
-## Evidence contract
-Each analysis record should identify its mathematical specification, inputs and provenance, algorithm and environment versions, random seed where applicable, output estimates, numerical/statistical error estimates, diagnostic status and limitations. Missing evidence is recorded as missing, not inferred by AI.
+## 拟议数值流程
+
+1. 在获准环境中以只读方式接收输出和运行清单，保留版本、校验值、单位与失败记录。对可运行模型由外部适配器组织试验，输出同一结构。
+2. 按问题选择记录，核对采样设计、依赖、支持域和观测映射。先对齐每次实现并提取响应，再进行跨实现统计。
+3. 独立数值库按审定方法处理条件分布、总体加权、联合响应、配对差值或校准。未识别的量保留为缺失。
+4. 分别输出已计入来源、估计误差、数值收敛、缺失证据、适用域和失败记录。软件验证与物理模型验证分别存档。
+
+未来的 `src/sciuq/` 不导入 `ai_research/`，不调用 LLM 或联网服务。开发单测在 `tests/unit/`，独立验证在 `tests/verification/`。上述数值模块尚未实现。

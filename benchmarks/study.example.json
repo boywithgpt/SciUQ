@@ -1,0 +1,151 @@
+{
+  "study_id": "SYNTHETIC-UQ-01-r1",
+  "records": [
+    {
+      "id": "A1",
+      "model": "M1-v1",
+      "condition": "A",
+      "response": "合成响应 f(X)",
+      "unit": "1",
+      "shape": "scalar",
+      "support": "组 A 的单次名义输出，x=0",
+      "design": "nominal",
+      "can_rerun": false
+    },
+    {
+      "id": "A2",
+      "model": "M1-v1",
+      "condition": "A",
+      "response": "合成响应 f(X)",
+      "unit": "1",
+      "shape": "scalar",
+      "support": "组 A，按离散输入逐项求值",
+      "design": "ensemble",
+      "can_rerun": true
+    },
+    {
+      "id": "B2",
+      "model": "M1-v1",
+      "condition": "B",
+      "response": "合成响应 f(X)+4",
+      "unit": "1",
+      "shape": "scalar",
+      "support": "组 B，按离散输入逐项求值",
+      "design": "ensemble",
+      "can_rerun": true
+    },
+    {
+      "id": "A3",
+      "model": "M2-v1",
+      "condition": "A",
+      "response": "合成响应 f(X)+1",
+      "unit": "1",
+      "shape": "scalar",
+      "support": "组 A，与 M1 同一输入",
+      "design": "ensemble",
+      "can_rerun": true
+    },
+    {
+      "id": "T1",
+      "model": "M3-v1",
+      "condition": "历程 C",
+      "response": "合成序列",
+      "unit": "1",
+      "shape": "series",
+      "support": "两个离散时点，整条历程保留样本编号",
+      "design": "ensemble",
+      "can_rerun": false
+    },
+    {
+      "id": "F1",
+      "model": "M4-v1",
+      "condition": "历程 D",
+      "response": "合成空间场",
+      "unit": "1",
+      "shape": "field",
+      "support": "拟在同一时刻比较所有空间点",
+      "design": "planned",
+      "can_rerun": null
+    }
+  ],
+  "questions": [
+    {
+      "id": "Q1",
+      "records": [
+        "A1"
+      ],
+      "target": "simulation",
+      "scopes": [
+        "conditional"
+      ],
+      "estimand": "仅有名义值时，能否识别输出标准差？"
+    },
+    {
+      "id": "Q2",
+      "records": [
+        "A2",
+        "B2"
+      ],
+      "target": "simulation",
+      "scopes": [
+        "conditional",
+        "population"
+      ],
+      "estimand": "分别估计组内方差和目标总体方差，暂未指定总体权重",
+      "evidence": {
+        "inputs": "合成基准第 1 节的三个离散输入",
+        "sampling": "逐项枚举，按组内概率加权"
+      }
+    },
+    {
+      "id": "Q3",
+      "records": [
+        "A2",
+        "B2"
+      ],
+      "target": "simulation",
+      "scopes": [
+        "envelope"
+      ],
+      "estimand": "列出已计算情景的最小值与最大值"
+    },
+    {
+      "id": "Q4",
+      "records": [
+        "A2",
+        "A3"
+      ],
+      "target": "simulation",
+      "scopes": [
+        "contrast"
+      ],
+      "estimand": "比较模型间配对差的方差",
+      "evidence": {
+        "alignment": "按相同 X 配对，输出同单位",
+        "dependence": "共享同一 X 实现"
+      }
+    },
+    {
+      "id": "Q5",
+      "records": [
+        "T1"
+      ],
+      "target": "observation",
+      "scopes": [
+        "joint"
+      ],
+      "estimand": "区分逐时点预测和未来整条观测路径的同时覆盖"
+    },
+    {
+      "id": "Q6",
+      "records": [
+        "F1"
+      ],
+      "target": "physical",
+      "scopes": [
+        "joint"
+      ],
+      "estimand": "为物理空间场的同时不确定性带设计证据收集方案"
+    }
+  ]
+}

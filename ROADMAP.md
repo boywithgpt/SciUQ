@@ -1,24 +1,24 @@
-# Research roadmap / 研究路线
+# 核燃料性能不确定性研究路线
 
-All stages are proposed, not completed. Advancement requires documented evidence and human approval.
+每个阶段都按具体的模型版本、响应量、工况范围和用途记录证据。某一组合通过核查，不自动扩展到整个燃料体系或其他计算程序。下列阶段是研究计划。
 
-| Phase | Research deliverable | Exit criterion |
+| 阶段 | 研究问题和交付物 | 进入下一阶段需要的证据 |
 | --- | --- | --- |
-| 0 | Mathematical requirements and verification protocol | Approved scope, estimands, assumptions and benchmark plan |
-| 1 | Probability and sampling foundations | Analytical and statistical tests against independent references |
-| 2 | Forward uncertainty propagation | Demonstrated estimator accuracy and sampling-error reporting on synthetic problems |
-| 3 | Sensitivity analysis | Verified indices on mathematical benchmarks; dependency assumptions stated |
-| 4 | Bayesian inference | Analytical posterior checks and sampling diagnostics |
-| 5 | Surrogate methods | Independent test-set error and uncertainty assessment |
-| 6 | Verification, validation and credibility | Traceable evidence and explicit applicability limits |
-| 7 | Reproducible general-purpose prototype | Independent rerun and documented release review |
+| 0 研究定义 | 建立计算记录与研究问题的多对多关系。区分模型输出、物理响应和未来测量 | 任务范围、待估量、数据来源、合成测试与验收方案经人工审阅 |
+| 1 已有数据 | 区分单次结果、随机重复、参数扫描、抽样集合和数值收敛序列。登记缺失与失败 | 不同设计的合成反例，证明不会误当作同一总体样本 |
+| 2 不确定性传播 | 对具有依据的输入联合分布开展传播。区分输入、参数、数值和抽样贡献 | 与解析结果及独立参考计算对照，报告相关性和有限样本误差 |
+| 3 历程与空间场 | 处理对齐、多输出相关性、峰值、积分量和同时覆盖 | 在保留整条样本路径的合成基准上校验逐点与联合结论 |
+| 4 工况域与模型差异 | 研究分层、总体加权、迁移、配对模型差值和耦合接口依赖 | 权重有来源，重叠域可识别，域外单独标注并保留分组结果 |
+| 5 归因与开销 | 根据输入依赖选择敏感性分析。计算昂贵时研究代理模型 | 归因假设成立，代理误差经独立留出检验并进入误差说明 |
+| 6 物理预测 | 研究观测算子、参数校准、模型偏差、测量过程和可辨识性 | 经授权且独立的适用域证据，校准与评价严格分离，报告无法分离的来源 |
+| 7 复现与审查 | 按模型、工况域、响应和用途建立适用性记录 | 独立复现、失败清单、局限性与人工审定 |
 
-## First milestone
-- [ ] Review probability and UQ fundamentals from authoritative sources.
-- [ ] Define probability notation, estimands and error terminology.
-- [ ] Specify analytical benchmark problems and independent reference answers.
-- [ ] Predeclare statistical and numerical acceptance criteria.
-- [ ] Select Python environment and dependency versions.
-- [ ] Review the specification before implementing algorithms.
+## 首批并行问题
 
-AI research assistance is optional throughout. Numerical correctness and release decisions never depend on an agent vote.
+- [ ] 同一名义输出可以对应哪些不同的传播分布？给出无法唯一确定区间的反例。
+- [ ] 当历史表格混合多个工况时，如何区分组内不确定性与组间差异？
+- [ ] 逐点区间和整条轨迹的同时覆盖有何差别？峰值先取后统计与先平均后取峰是否等价？
+- [ ] 同输入的两个模型能否用配对差异比较？缺少独立观测时哪些结论必须保留？
+- [ ] 在评价前锁定独立单位、数据划分、目标概率、误差度量和验收依据。不得按结果反推阈值。
+
+当前交付仅覆盖研究准备和非数值工具。第一阶段以公开的通用合成算例为限。引入实际计算数据或实验资料需要另行确认授权、适用范围和存储环境。

@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "opencode.json"
 DIRECTOR = "sciuq-director"
 ROLES = ("director", "literature", "mathematics", "statistics", "developer", "verification", "reviewer")
-COMMANDS = ("uq-auto", "uq-research", "uq-develop", "uq-review", "uq-report", "uq-smoke")
+COMMANDS = ("uq-study", "uq-auto", "uq-research", "uq-develop", "uq-review", "uq-report", "uq-smoke")
 MODEL_ID = re.compile(r"[^/#\s]+/[^#\s]+")
 
 

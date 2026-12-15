@@ -112,8 +112,12 @@ class ModelChecks(unittest.TestCase):
         self.check("--apply", success=False)
 
     def test_missing_workflow(self):
-        del self.config["commands"]["uq-auto"]
-        self.check(success=False)
+        for name in ("uq-auto", "uq-study"):
+            with self.subTest(name=name):
+                command = self.config["commands"].pop(name)
+                self.check(success=False)
+                self.config["commands"][name] = command
+                self.path.unlink()
 
     def test_malformed_model(self):
         self.agents["sciuq-director"]["model"] = {"providerID": "sample"}

@@ -3,6 +3,11 @@
 ## Authority
 Human-approved research requirements, mathematical definitions and verified evidence govern this project. AI output is a proposal, not scientific evidence. The numerical runtime must not call an LLM or depend on agent decisions.
 
+## Research scope
+SciUQ studies uncertainty across civil nuclear fuel performance calculations. Cover multiple fuel systems, codes, model versions, coupled calculations, conditions and operating histories. Support scalar and multi-output responses, steady states, transients, trajectories and spatial fields. A single result is one possible starting point. Keep the numerical methods general and use only public references and generic synthetic benchmarks in this phase.
+
+Use [the study guide](docs/STUDY_GUIDE.md) to map each question to the relevant records. Identify the response definition and support, intended use, target and uncertainty sources. Separate conditional, population, envelope, simultaneous and comparison claims. Never infer a probability law from a nominal calculation, a scenario grid or differences across codes. Follow [the protocol](docs/RESEARCH_PROTOCOL.md) for uncertainty studies. A study inventory or software check cannot establish physical validity.
+
 ## Roles
 - Director: define the task, check the branch, coordinate independent briefs and report decisions that need human review.
 - Literature: locate original sources; record DOI, section/page, claims and limitations.
