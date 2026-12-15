@@ -1,22 +1,81 @@
-# Mathematical research protocol
+# 核燃料性能计算不确定性研究协议
 
-## Required distinctions
-Distinguish input variability, epistemic uncertainty, numerical error, sampling error, model discrepancy and measurement error. These categories may overlap and must not be added as independent terms without justification. Distinguish a confidence interval, credible interval and predictive interval.
+本协议是方法提案。研究单位是一个**明确用途下的待估量**。它可以依赖一条或多条计算记录。同一批结果也可以用于不同研究问题。计算软件、燃料体系和工况都不固定为某一个选项。
 
-## Research procedure
-For each general-purpose method, state the target quantity (estimand), probability model, assumptions, existence conditions and intended domain. Derive or cite the mathematical method; document estimator error, convergence conditions and numerical limitations. Select independent reference problems and acceptance criteria before evaluating results. Record reproducibility information and negative results.
+## 1. 先定义要回答的问题
 
-## Evidence levels
-- Proposed: theory or specification awaiting verification.
-- Implemented: code exists; correctness not yet established.
-- Verified: predefined checks passed within stated conditions.
-- Validated: independent observational evidence supports a clearly defined intended use.
+令 $m$ 表示模型及版本，$c$ 表示工况与历程，$X$ 表示给定 $c$ 后仍不确定的输入和参数，$h$ 表示空间网格、时间步和求解设置，$\xi$ 表示算法随机性。一次计算产生原始输出 $F_{m,h}(c,X,\xi)$。为每个研究问题事先约定提取规则 $g$，研究
 
-Verification of an algorithm does not validate a physical model. A narrow interval does not establish accuracy. No universal credibility score or acceptance threshold is assumed.
+$$
+Y_{m,h}=g\big(F_{m,h}(c,X,\xi)\big).
+$$
 
-## Initial reference reading
-- JCGM 101:2008, Evaluation of measurement data — Supplement 1 to the GUM: propagation of distributions using a Monte Carlo method.
-- Ralph C. Smith, Uncertainty Quantification: Theory, Implementation, and Applications, SIAM, 2014.
-- Andrew Gelman et al., Bayesian Data Analysis, third edition, 2013.
+例如，同一温度场可以提取指定位置和时刻的温度、某一时窗的最大值或完整的轴向剖面。必须说明单位、位置、时间基准、聚合顺序及缺测处理。工况历程中被视为不确定的部分应显式列入条件输入，避免既固定又随机化。保留可重复的输入与输出对应关系。
 
-These are starting references, not a completed literature review. Exact editions, sections and applicability must be checked in the research record.
+先选目标对象，再选工况范围与统计量。
+
+| 目标对象 | 需要回答的问题 | 额外证据 |
+| --- | --- | --- |
+| 模型输出 | 给定版本、工况及输入知识，输出如何变化 | 输入联合规律或有依据的集合、传播机制、计算设计与数值误差 |
+| 物理响应 | 模型能在什么条件下预测真实但未直接观察到的量 | 模型形式偏差、物理适用域、可辨识性和独立参考证据 |
+| 未来观测 | 同样的测量过程再观测一次，读数可能在哪里 | 观测位置与时间平均方式、测量误差、漂移、重复性与相关结构 |
+
+一种便于检查证据的记号是 $T=Y_m^*+\delta_m$ 和 $Z=H(T)+\varepsilon$。其中 $Y_m^*$ 是指定的模型参考解，$\delta_m$ 是同尺度模型偏差，$H$ 是测量过程，$\varepsilon$ 是观测误差。具体问题可以改用非加性关系。实际离散输出与参考解的差异需单列。观测残差可能混合多种误差，校准参数也可能补偿模型缺陷。没有独立依据时不把残差全部归给某一来源，也不把测量噪声重复加进物理响应区间。
+
+## 2. 根据现有证据选择分析设计
+
+| 现有材料 | 允许研究的内容 | 不能直接推出的结论 |
+| --- | --- | --- |
+| 单个名义值、单次曲线或场 | 明确名义结果，登记来源，列出可补算项 | 概率区间、误差百分比或物理准确度。空间点和时间点不自动是重复样本 |
+| 同一输入重复运行 | 若存在独立随机种子，可研究算法噪声 | 确定性重复值相同不能说明输入和模型偏差为零 |
+| 参数扫描、不同工况或多模型结果 | 对齐后报告差值、趋势、已算情景范围 | 随意等权所得频率不能作为目标总体概率 |
+| 有输入依据且可重算 | 依据联合分布设计传播，保留相关性，按样本提取响应 | 只知道上下界时不能擅自假设均匀或正态分布 |
+| 已有抽样集合，不能重算 | 追查抽样设计、权重、失败运行和选择偏差。检验目标域是否被覆盖 | 不能将无来源数据视作独立同分布样本，也不能自动外推至未覆盖域 |
+| 分辨率或容差序列 | 评估离散和求解误差，检查收敛假设 | 两个网格解的差值本身不是置信界 |
+| 独立观测与模拟配对 | 对齐观测算子，按实验单元或历程划分校准与留出评价集 | 同一条历程拆成若干行后随机划分不能证明跨历程泛化 |
+
+高成本模型可研究代理方法，须单独验证代理近似及外推误差。对耦合计算保留上游样本标识、共享参数和接口变换。不能把每个子程序的不确定度当成相互独立的量重复相加。
+
+## 3. 从条件结果到工况域
+
+### 条件分布与总体分布
+
+对给定模型和工况，明确 $F_c(y)=P(Y\le y\mid C=c,m)$ 中的概率来自何处。记录输入与参数的联合分布依据、固定项和未计入来源。所报分位数采用 $Q_p=\inf\{y:F_c(y)\ge p\}$ 或预先指定的其他约定。
+
+若目标是工况总体，必须先定义目标总体、抽样单位和工况分布 $\pi$。对互斥且完备的离散分组，令 $w_j=P(C=c_j)$，则
+
+$$
+F(y)=\sum_j w_j F_{c_j}(y),\qquad
+\operatorname{Var}(Y)=\sum_j w_j \sigma_j^2+\sum_j w_j(\mu_j-\mu)^2 .
+$$
+
+其中 $\mu_j,\sigma_j^2$ 为组内矩，$\mu=\sum_j w_j\mu_j$，分解要求二阶矩存在。第一项度量工况内波动，第二项度量组间均值差异。连续工况用对 $\pi$ 的积分。目标权重不能从任意计算表的行数中推定。总体分位数从混合分布求取，通常不等于组分位数的加权和。
+
+没有总体权重时列出各工况的条件结果，或对已计算情景报告包络和覆盖范围。有限情景极值不能冒充整个连续工况域的界。若分组不覆盖目标域，应报告遗漏工况和外推假设。
+
+### 轨迹、场与联合输出
+
+一条样本路径保留同一输入实现、模型版本、坐标系和时间轴。要研究峰值，就对每条完整路径先求峰值，再研究峰值分布。逐点区间对应每个 $s$ 单独的覆盖事件。同时带研究的是 $P\{\forall s\in S,\ L(s)\le Y(s)\le U(s)\}$。离散采样点上的同时覆盖不能直接保证点间覆盖。
+
+多输出和耦合接口保留样本配对。模型比较先定义共同工况、支持范围和配对单位，再研究 $\Delta=Y_A-Y_B$。有二阶矩时，差值方差等于两个方差之和减去两倍协方差。模型间分散不能代替相对真实响应的偏差。
+
+### 误差、归因与覆盖检验
+
+- 模型输出标准差描述目标分布的离散程度。对独立同分布抽样，均值的标准误为 $\sigma/\sqrt n$，不能用它替代输出不确定度。对依赖、加权或分层设计，误差分析必须匹配设计。
+- 先确定归因问题，再选择灵敏度方法。相关输入、共享校准数据、交互作用和模型选择都会影响归因解释。不要直接把独立输入下的方差分解套给相关参数。
+- 分别注明估计参数的置信区间、给定先验与数据的可信区间、模型输出分位区间或未来观测预测区间。报告名义概率、对象、条件和评价单位。未经独立检验不能宣称达到某覆盖率。
+- 对跨工况预测，分开报告边际覆盖、分组表现和证据不足的区域。总体覆盖不能保证每一工况或每条轨迹都被覆盖。保留失败、样本外预测和无法量化的来源。
+
+## 4. 证据与验收
+
+研究登记使用[研究清单](STUDY_GUIDE.md)。实现之前用[研究记录](ALGORITHM_RECORD.md)锁定输入、独立参考、指标、数值误差与抽样误差的处理、阈值依据和失败规则。分别记录提案、已实现、通过指定软件核查、在限定用途获得独立观测支持的状态。后两项的证据不能互相替代。
+
+## 5. 已核对的公开依据及限制
+
+| 来源与位置 | 支持的内容 | 限制 |
+| --- | --- | --- |
+| A. Bouloré, *Importance of uncertainty quantification in nuclear fuel behaviour modelling and simulation*, 2019, [DOI 10.1016/j.nucengdes.2019.110311](https://doi.org/10.1016/j.nucengdes.2019.110311)，摘要 | 稳态和瞬态燃料性能问题中的实验、建模与参数校准不确定性 | 仅核对公开摘要，不能据此选择任何具体参数分布 |
+| L. Swiler 等，*Sensitivity Analysis of OECD Benchmark Tests in BISON*, SAND2015-8808, [DOI 10.2172/1227986](https://doi.org/10.2172/1227986)，[报告第 3 页](https://www.osti.gov/servlets/purl/1227986#page=3) | 同一燃料性能研究可以区分多个输入类别和多个位置、时点及响应 | 特定稳态基准，不代表全部模型或工况 |
+| JCGM 101:2008，[DOI 10.59161/JCGM101-2008](https://doi.org/10.59161/JCGM101-2008)，[第 5.1.1、5.9.6、6.1 节](https://www.bipm.org/documents/20126/2071204/JCGM_101_2008_E.pdf) | 从输入联合分布传播到标量输出，区分输出变动和抽样估计精度 | 测量模型方法，不能单独确立燃料计算的物理适用性 |
+| JCGM 102:2011，[DOI 10.59161/JCGM102-2011](https://www.bipm.org/en/doi/10.59161/jcgm102-2011)，摘要 | 多输出联合分布的表示 | 有限维联合分布不能自动提供连续场全域覆盖 |
+| R. F. Barber 等，*The limits of distribution-free conditional predictive inference*, 2021，[DOI 10.1093/imaiai/iaaa017](https://doi.org/10.1093/imaiai/iaaa017)，[第 2.2 节，第 459 页](https://www.stat.cmu.edu/~ryantibs/papers/limits.pdf#page=5) | 无分布假设的边际覆盖与逐条件保证之间的区别 | 针对特定预测推断设定，不能据此否定具备额外假设的条件方法 |

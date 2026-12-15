@@ -1,53 +1,51 @@
-# SciUQ
+# SciUQ | 核燃料性能分析计算的不确定性量化
 
-**Scientific Uncertainty Quantification | 科学计算不确定性量化**
+**研究目标**是为各类民用核燃料性能分析计算建立一套可复核的方法。无论手头是一次计算、整批历史结果，还是可反复运行的模型，研究都要回答三个问题：哪些因素影响结果，现有证据能支持多大范围的结论，还需要补充什么计算或观测？
 
-A mathematics-driven, verifiable and reproducible framework for scientific uncertainty quantification.
+> 当前处于研究设计阶段。已有离线研究清单工具、合成算例、研究流程和 OpenCode 配置。尚未实现经过验证的数值不确定性引擎，也未验证任何燃料性能模型。
 
-> Status: research planning (Phase 0). No numerical algorithms have been implemented or qualified yet.
+## 研究范围
 
-## Project objective / 研究目标
+| 维度 | 框架需要支持的内容 |
+| --- | --- |
+| 模型与对象 | 不同燃料体系和几何对象、经验关联式、机理模型、耦合程序、数据驱动模型及代理模型。保留模型版本和适用范围 |
+| 工况与历程 | 单点、工况集合、参数扫描、稳态、瞬态、完整历程。分别描述固定条件和不确定边界 |
+| 关注量 | 例如中心温度、裂变气体释放份额、内压、尺寸变化及应变。可研究单值、多输出、轨迹、空间场、极值与积分量 |
+| 数据条件 | 仅有结果、可重新计算、有输入与输出样本、有独立观测、只有多个模型的预测。允许部分信息缺失 |
+| 推断目标 | 工况内分布、跨工况总体、情景包络、同时覆盖、多模型或版本差异，以及对实际可观测量的预测 |
 
-Develop a general-purpose, independently executable framework for quantifying uncertainty in scientific simulation outputs, understanding the limits of numerical and statistical estimates, and assessing their credibility using explicit assumptions and independent evidence.
+表中是研究范围，并不表示所有组合已有算法或验证数据。第一阶段只用**公开资料和通用合成基准**研究方法。仿真软件保持独立，SciUQ 不要求替换现有求解器。数值计算不依赖 AI。
 
-SciUQ treats mathematics, numerical methods and documented evidence as the basis of scientific decisions. AI agents may assist literature research, software development and review, but are not part of the trusted numerical runtime.
+## 从已有计算出发
 
-## Core principles / 核心原则
+| 已经掌握的资料 | 首先做什么 |
+| --- | --- |
+| 一个确定性结果或一条历程 | 记录定义、单位、位置、时间窗和模型版本。仅凭结果不能给出可信的误差百分比 |
+| 多个工况的计算表 | 区分工况变化与同一工况内的不确定性。没有目标总体及权重时先逐工况报告 |
+| 可重算的模型或有抽样记录的集合 | 查明输入和参数的联合分布、相关性、抽样设计与失败记录，再设计传播和敏感性分析 |
+| 多个模型或参考观测 | 对齐计算对象和测量定义，区分模型间差异、模型偏差与测量误差。保留独立评价数据 |
 
-- **Mathematics first:** define estimands, assumptions and error measures before computation.
-- **Evidence based:** distinguish observations, assumptions, estimates and validated claims.
-- **AI independent:** no LLM calls or agent decisions in the numerical core.
-- **Reproducible:** record input provenance, configuration, random seed, code and environment versions.
-- **Verification before release:** use analytical benchmarks, independent references and predeclared acceptance criteria.
-- **Human accountability:** scientific assumptions and release decisions require human approval.
+在仓库根目录运行下列命令，可离线查看一个含多模型、多工况和不同输出类型的合成研究清单。只需 Python 标准库。
 
-## Research scope / 研究范围
+```powershell
+python ai_research/plan_study.py benchmarks/study.example.json
+python -m unittest discover -s ai_research
+```
 
-| Module | Scope | Status |
-| --- | --- | --- |
-| UQ-01 | Probability and uncertainty representation | Planned |
-| UQ-02 | Forward uncertainty propagation | Planned |
-| UQ-03 | Global sensitivity analysis | Planned |
-| UQ-04 | Bayesian inference and diagnostics | Planned |
-| UQ-05 | Surrogate models and numerical efficiency | Planned |
-| UQ-06 | Verification, validation and credibility assessment | Planned |
+第一条命令输出每个问题依赖的计算记录、需要核对的证据和可能的下一步。它不读取求解器文件、不计算区间，也不会联系模型服务。如何组织自己的问题见[研究清单与示例](docs/STUDY_GUIDE.md)。
 
-A single deterministic result is not sufficient to establish its predictive uncertainty. Any probability statement is conditional on the stated model, evidence and input assumptions.
+使用 OpenCode 时，可以输入下面这条命令。仅向外部服务提供公开合成材料。
 
-## Repository guide
+```text
+/uq-study benchmarks/study.example.json 请分别评估多工况汇总、历程联合不确定性和模型差异，列出还需补充的证据。
+```
 
-- [Research roadmap](ROADMAP.md)
-- [System architecture](docs/ARCHITECTURE.md)
-- [Mathematical research protocol](docs/RESEARCH_PROTOCOL.md)
-- [Algorithm verification record template](docs/ALGORITHM_RECORD.md)
-- [AI research rules](AGENTS.md)
-- [Contribution and review](CONTRIBUTING.md)
-- [Data security](SECURITY.md)
+## 研究与复现
 
-## Current milestone
+- [研究协议与原始资料](docs/RESEARCH_PROTOCOL.md)定义待估量、证据和适用边界。
+- [研究路线](ROADMAP.md)和[系统设计](docs/ARCHITECTURE.md)说明从登记、方法验证到领域评估的顺序。
+- [合成基准与手算示例](benchmarks/README.md)给出可以独立复核的数学例子。
+- [算法与研究记录](docs/ALGORITHM_RECORD.md)用于在开发前登记假设、方法和测试。
+- [OpenCode 指南](ai_research/OPENCode_SETUP.md)、[研究规则](AGENTS.md)、[贡献流程](CONTRIBUTING.md)与[资料边界](SECURITY.md)约束研究活动。
 
-Establish mathematical requirements and a public, synthetic benchmark suite before implementing the numerical engine. The initial research scope is general-purpose mathematics and statistics. No proprietary data, restricted technical information or real-world safety claims are included.
-
-## License
-
-No license has been selected. Public visibility does not grant permission to reuse the code or documents beyond applicable law and platform terms.
+项目尚未选择许可证。公开可见不意味着获得额外的使用或再分发许可。

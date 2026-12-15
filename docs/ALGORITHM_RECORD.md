@@ -1,23 +1,25 @@
-# Algorithm record template
+# 研究问题与算法记录模板
 
-Status: proposed / implemented / verified / validated
+每个待估量单独建一份记录。多个问题可引用同一批计算。未提供的证据填写“缺失”，暂不适用的字段写明理由。保留每次修订。
 
-- Identifier and version:
-- Research question and estimand:
-- Mathematical definition and derivation:
-- Primary references (DOI, section/page):
-- Assumptions and existence conditions:
-- Inputs and units:
-- Outputs and interval semantics:
-- Numerical method and dependencies:
-- Error sources and convergence conditions:
-- Independent reference implementation or analytical benchmark:
-- Predeclared acceptance criteria and rationale:
-- Test configuration, seeds and environment:
-- Actual results, uncertainty of estimates and diagnostics:
-- Failures and applicability limits:
-- Code commit and evidence links:
-- Independent review:
-- Human approval:
+## 实现前登记
 
-Do not mark a method verified until actual evidence is attached. Do not substitute an LLM review for a mathematical or numerical test.
+- 研究编号、修订、用途、提交记录和证据状态
+- 所选模型及版本、适用对象、工况域、历史与固定条件、输入变化范围
+- 响应量、单位、时空支持、对齐方法、峰值或积分等提取顺序
+- 目标为模拟输出、物理响应或未来观测。给出待估量定义、条件、概率来源与区间含义
+- 独立抽样单位、运行与样本标识、联合依赖、分组依据、权重来源、基线与配对键
+- 输入与参数、数值设置、算法噪声、模型偏差、测量或代理误差。列明已计入、未计入和无法分离的来源
+- 原始资料、使用授权、模型输入及观测出处、校准与独立留出划分
+- 数学推导、存在条件、方法选择、近似和失效情形、原始文献 DOI 与章节页码
+- 独立参考、预定义案例、误差指标、收敛诊断、样本量依据、测试阈值与失败规则
+- 人工批准的版本、批准范围、时间与可追溯记录
+
+## 完成后追加
+
+- 实际环境与依赖、命令、代码版本、种子、样本数与有效独立单位数
+- 结果及单位、区间对象与水平、工况内与工况间差异、逐点或同时覆盖
+- 数值误差、抽样误差、对照结果、遗漏工况、外推、失败、未执行和复测记录
+- 软件独立核查结论及证据、物理适用性证据及其局限、审查人和人工决定
+
+仅完成清单检查或数学算例不能标记实际燃料性能预测已验证。
