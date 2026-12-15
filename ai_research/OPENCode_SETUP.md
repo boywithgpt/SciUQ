@@ -12,15 +12,15 @@ The project configuration targets OpenCode V2. The initial model preferences are
 
 | Agent | Preferred model | Responsibility |
 | --- | --- | --- |
-| sciuq-director | GPT 6.1 Sol | Task coordination and evidence integration |
-| sciuq-literature | Gemini 3.8 Flash | Literature review and source records |
-| sciuq-mathematics | DeepSeek V4 Pro | Independent mathematical derivation |
-| sciuq-statistics | GPT 6.2 Sol | Statistical assumptions and inference |
-| sciuq-developer | GPT 5.3 Codex | General-purpose software implementation |
-| sciuq-verification | Claude Sonnet 5.5 | Independent numerical verification |
-| sciuq-reviewer | Claude Opus 5.5 | Scientific critique |
+| sciuq-director | `openai/gpt-6.3-astra` | Research director; coordinates evidence, theory, independent review and human gates. |
+| sciuq-literature | `deepseek/deepseek-flash` | Find and verify primary references; distinguish source evidence from interpretation. |
+| sciuq-mathematics | `deepseek/deepseek-v4-pro` | Independently derive general mathematical definitions, estimands and conditions. |
+| sciuq-statistics | `openai/gpt-6.2-sol` | Critique probability assumptions, inference, estimators and interval semantics. |
+| sciuq-developer | `openai/gpt-6.1-terra` | Implement human-approved generic mathematical software specifications on a topic branch. |
+| sciuq-verification | `deepseek/deepseek-v4-pro` | Independently construct and run verification on public synthetic mathematical benchmarks. |
+| sciuq-reviewer | `openai/gpt-6.2-astra` | Independent read-only scientific review; identify blockers and unresolved evidence. |
 
-Model IDs are initially configured through the OpenCode model catalog. Actual subscriptions, API billing, authorization, tool support and access vary by provider/project. The local catalog checker prefers matching direct-provider IDs when listed, otherwise matching OpenCode catalog IDs. It never substitutes an unknown model automatically. No keys are stored here.
+Model IDs match the locally reported OpenCode v2.4.1 catalog as of 2026-12-15. This is catalog membership only, not tested inference. Actual subscriptions, API billing, authorization, tool support and access vary by provider/project. The local catalog checker checks the selected provider/model IDs. It never substitutes an unknown model automatically. No keys are stored here.
 
 ## 3. Local setup (Windows PowerShell)
 
@@ -34,7 +34,7 @@ python ai_research/check_models.py
 
 If the version uses the older singular agent/permission schema, upgrade to a V2-compatible OpenCode version according to the official migration guide before using this configuration. Do not mix V1 and V2 permission fields. If Python is installed as the Windows launcher, use py -3 instead of python.
 
-If preferred models are missing, inspect /connect and /models in OpenCode. Connecting a paid provider is the human's decision; do not authorize charges simply to satisfy a preferred model list. If you decide to use one listed model as an explicit fallback for missing roles, pass --fallback with its exact provider/model ID. A shared model reduces diversity, but does not change mathematical acceptance criteria.
+If preferred models are missing, inspect /connect and /models in OpenCode. Connecting a paid provider is the human's decision; do not authorize charges simply to satisfy a preferred model list. If you decide to use one listed model as an explicit fallback for missing roles, pass --fallback with its exact provider/model ID. Mathematics and verification intentionally share DeepSeek V4 Pro in separate contexts; this is not independent mathematical evidence. Other roles use distinct listed models. A shared model reduces diversity, but does not change mathematical acceptance criteria.
 
 When all choices have been reviewed, optionally bind available model IDs:
 
