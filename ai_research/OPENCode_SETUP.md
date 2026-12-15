@@ -1,113 +1,118 @@
-# SciUQ OpenCode 科研集群 | Setup and operating guide
+# SciUQ OpenCode 科研集群
 
-The [permissions guide](#5-permissions-and-scientific-gates) lists each agent's output directories and how to inspect loaded rules. Model access and tool execution require separate checks.
+在 SciUQ 根目录运行 `opencode`，新建会话并选择 `sciuq-director`。直接提问适合简单问题。希望集群持续推进一个目标时，可以输入下面的命令。
 
-## 1. Scope
+```text
+/uq-auto 任务 UQ-001，研究线性高斯合成基准的均值和方差。复用已有证据，补齐缺失的推导、参考来源和验收方案，保存草案并汇报待决定事项。
+```
 
-OpenCode is the sole interactive entry point. The seven agents support general-purpose mathematical research and software verification on public synthetic benchmarks. They do not execute or approve scientific decisions within the formal numerical engine. No proprietary, internal, or restricted materials may enter this workspace or be sent to model providers.
+## 1. 自主工作范围
 
-## 2. Model assignments
+负责人先核对任务编号、资料版本和现有成果。它可以自行选择可逆的工作细节、分派缺失工作、整理证据和保存草案。缺少科研审批时，先完成不依赖审批的部分，再集中提出待决定事项。
 
-The project configuration targets OpenCode V2. The initial model preferences are deliberately heterogeneous, not claims of mathematically proven superiority.
+如果对话或可追溯的决定记录已明确批准同一版数学规格、测试计划和验收标准，且当前在独立分支上，就按 [开发流程](../AGENTS.md#opencode-development-procedure) 继续。开发和验证分别运行自己的测试。发现可复现的实现缺陷时，可修复一次并独立复测一次，保留首次失败的记录。最后由审稿员检查当前版本。未完成、未执行和未通过的项目分别记录。
 
-| Agent | Preferred model | Responsibility |
-| --- | --- | --- |
-| sciuq-director | `openai/gpt-6.3-astra` | Research director; coordinates evidence, theory, independent review and human gates. |
-| sciuq-literature | `deepseek/deepseek-flash` | Find and verify primary references; distinguish source evidence from interpretation. |
-| sciuq-mathematics | `deepseek/deepseek-v4-pro` | Independently derive general mathematical definitions, estimands and conditions. |
-| sciuq-statistics | `openai/gpt-6.2-sol` | Critique probability assumptions, inference, estimators and interval semantics. |
-| sciuq-developer | `openai/gpt-6.1-terra` | Implement human-approved generic mathematical software specifications on a topic branch. |
-| sciuq-verification | `deepseek/deepseek-v4-pro` | Independently construct and run verification on public synthetic mathematical benchmarks. |
-| sciuq-reviewer | `openai/gpt-6.2-astra` | Review artifacts independently and record findings in a separate memo. |
+AI 无权批准科学假设、改变验收标准、合并或发布。数值核心不依赖模型。只使用公开、通用的数学问题和合成基准。禁止向模型或检索工具发送内部资料、私有数据或凭据。
 
-Model IDs match the locally reported OpenCode v2.4.1 catalog as of 2026-12-15. This is catalog membership only, not tested inference. Actual subscriptions, API billing, authorization, tool support and access vary by provider/project. The local catalog checker checks the selected provider/model IDs. It never substitutes an unknown model automatically. No keys are stored here.
+## 2. 模型与步骤上限
 
-## 3. Local setup (Windows PowerShell)
+[项目配置](../opencode.json) 是模型绑定的来源。下表为仓库默认值。步骤上限用于控制长时间循环，属于可调整的初始设置。
 
-Open PowerShell in the SciUQ directory on the branch containing [opencode.json](../opencode.json). Check the version and model catalog.
+| 角色 | 基础模型 | 步骤上限 | 工作重点 |
+| --- | --- | ---: | --- |
+| `sciuq-director` | `openai/gpt-6.3-astra` | 28 | 判断缺口、分派、复核审批、汇总 |
+| `sciuq-literature` | `deepseek/deepseek-flash` | 12 | 核查原始来源和适用范围 |
+| `sciuq-mathematics` | `deepseek/deepseek-v4-pro` | 10 | 定义、推导和误差分析 |
+| `sciuq-statistics` | `openai/gpt-6.2-sol` | 10 | 假设、估计偏差和区间解释 |
+| `sciuq-developer` | `openai/gpt-6.1-terra` | 24 | 按批准的规格实现和单元测试 |
+| `sciuq-verification` | `deepseek/deepseek-v4-pro` | 24 | 独立参考解、测试和复现 |
+| `sciuq-reviewer` | `openai/gpt-6.2-astra` | 14 | 检查证据、缺陷和结论边界 |
+
+数学与验证共用模型，可能重复同一种错误。验证角色必须先从已批准的定义或独立来源推导并记录期望值，再看实现、数学草稿和实测输出。所有角色都能读取普通项目文件，独立推导靠工作流程与证据核查保证，需说明已接触过哪些答案。
+
+[OpenCode 的 steps 设置](https://opencode.ai/docs/agents/#steps)在最后一步关闭工具并要求总结。新的用户输入会重置额度。每次最多两个活跃子任务、文献每项任务最多三次搜索和四次抓取、其他研究角色各最多一次搜索和两次抓取，这些是提示词约定。一个子任务可能包含多次模型请求。费用上限需另在服务商处设置。
+
+## 3. 本机检查与依赖
+
+在 Windows PowerShell 中执行以下命令。模型目录检查可能刷新目录，不发起推理。
 
 ```powershell
 opencode --version
-opencode models
 python ai_research/check_models.py
+python -m unittest discover -s ai_research
 ```
 
-If the version uses the older singular agent/permission schema, upgrade to a V2-compatible OpenCode version according to the official migration guide before using this configuration. Do not mix V1 and V2 permission fields. If Python is installed as the Windows launcher, use py -3 instead of python.
+使用兼容 V2 的 OpenCode。默认检查[常驻服务](https://opencode.ai/docs/cli/#background-service)。使用 `opencode --standalone` 时，改用 `python ai_research/check_models.py --standalone` 检查独立服务。两个目录可能不同。也可以用 `--catalog models.txt` 检查已保存的 UTF-8 模型清单。
 
-If preferred models are missing, inspect /connect and /models in OpenCode. Connecting a paid provider is the human's decision; do not authorize charges simply to satisfy a preferred model list. If you decide to use one listed model as an explicit fallback for missing roles, pass --fallback with its exact provider/model ID. Mathematics and verification intentionally share DeepSeek V4 Pro in separate contexts; this is not independent mathematical evidence. Other roles use distinct listed models. A shared model reduces diversity, but does not change mathematical acceptance criteria.
+检查器核对默认模型、七个角色、六个命令以及命令中显式覆盖的模型。目录只证明列有基础 ID，无法确认变体、账户授权、费用或推理能力。已有会话可以保留单独选择的模型，命令也可以[覆盖会话模型](https://opencode.ai/docs/commands/#execution)。
 
-When all choices have been reviewed, optionally bind available model IDs:
+如果出现 `MISSING`，先在相同运行模式下核对 `/connect` 和 `/models`。例如，当独立目录缺少主模型且列出了 `openai/gpt-6.2-sol` 时，可以预览替换结果。
 
 ```powershell
-python ai_research/check_models.py --apply
-git diff -- opencode.json
-opencode
+python ai_research/check_models.py --standalone --fallback openai/gpt-6.2-sol
 ```
 
-Select sciuq-director in a new session. If the current session model overrides the default, use /models to select the intended director model. Do not use automatic permission approval. Start with /uq-smoke to check actual child responses. A listed model is not proof of successful inference.
+预览仍有缺项时返回非零。仅在确定采用替代模型后才追加 `--apply`。这会改写两种模式共用的项目配置，只替换不在目录中的默认或角色模型。请检查共享角色提示和 `git diff -- opencode.json`。命令覆盖无效或配置结构不完整时不会部分写入。不要把收费授权交给自动回退。
 
-## 4. Research commands
+标准库可以运行配置测试。需要在新电脑上复现本项目的 Windows 测试环境时，若尚未创建 `.venv`，先运行 `python -m venv .venv`，再执行以下命令。无需额外的 OpenCode 插件。
 
-| Command | Purpose |
+```powershell
+.venv/Scripts/python.exe -m pip install pytest==9.2.0
+.venv/Scripts/python.exe -m pip check
+.venv/Scripts/python.exe -m pytest ai_research
+```
+
+## 4. 命令与调用量
+
+| 命令 | 默认行为 |
 | --- | --- |
-| /uq-smoke | Read-only generic connectivity and delegation test |
-| /uq-research [question] | Literature, mathematics and statistics; stop before implementation |
-| /uq-develop [approved task] | Development after explicit human approval and branch isolation |
-| /uq-review [artifact] | Independent critique and evidence review |
-| /uq-report [topic] | Draft a report from reviewed evidence |
+| `/uq-auto 目标` | 复用同一版本的结果，完成已获授权的阶段并汇报 |
+| `/uq-research 问题` | 只分派缺失的文献、数学或统计工作，停在方案阶段 |
+| `/uq-develop 任务` | 审批和分支齐备后依次开发、独立验证、审稿 |
+| `/uq-review 材料` | 审稿员主审，有具体争议才追加统计或验证角色 |
+| `/uq-report 主题` | 复用同版本审稿，只对变化或未审主张追加审稿 |
+| `/uq-smoke` | 默认只调文献角色一次，检查从主角色到另一服务商的调用 |
 
-Example: /uq-research Compare the definitions of sampling error and model discrepancy in general mathematical modeling.
+`/uq-smoke sciuq-verification` 只检查指定角色。用 `/uq-smoke all` 检查全部六个子角色。参数错误时应停止，不自动扩大范围。连通性检查会调用模型，可能产生费用，禁止写文件、执行命令或联网检索。只记录实际返回、失败、超时及未测试的角色。它不能证明数值软件正确。
 
-For the initial smoke test, record which agents really ran, which models responded and any authentication/permission error. No numerical algorithm has been verified by this test.
+用 `opencode stats --project . --days 7 --models --tools --cost` 查看近期模型步骤、令牌和工具失败情况。比较同类型任务时同时记录输入规模、证据是否复用、失败原因和输出质量。费用以服务商账单为准。
 
 ## 5. Permissions and scientific gates
 
-### 各角色可以做什么
+七个角色可读取和搜索普通项目文件。表中目录包括子目录。新证据使用新任务编号或修订号，保留旧记录。
 
-在项目根目录启动 OpenCode，新建会话并选择 `sciuq-director`。七个角色都可以读取和搜索项目内的普通文件。需要保存结果时，在任务中写明任务编号和交付物。例如，输入下面的命令，让三个研究角色分别保存笔记，再由负责人汇总。
-
-```text
-/uq-research 任务 UQ-001，比较采样误差与模型偏差。请文献、数学、统计角色分别保存 UQ-001.md，并将汇总写到 research/reports/UQ-001.md。仅做研究。
-```
-
-表中列出的文件可直接写入。目录包含其子目录。写入新证据时使用新的任务编号或修订号，保留原始记录。未列出的操作默认拒绝。
-
-| 角色 | 可直接写入 | 其他权限 |
+| 角色 | 免确认写入范围 | 其他免确认操作 |
 | --- | --- | --- |
-| `sciuq-director` | `research/briefs/*.md`、`research/reports/*.md`、`ai_research/runs/*.md` | 可向用户提问、调度六个子角色、检查分支和工作区 |
-| `sciuq-literature` | `research/literature/*.md` | 可直接搜索公开文献，直接访问 `doi.org`、`api.crossref.org`、`arxiv.org` 的 HTTPS 链接，其他 HTTPS 链接需确认 |
-| `sciuq-mathematics` | `research/mathematics/*.md` | 经确认可搜索和访问公开 HTTPS 来源 |
-| `sciuq-statistics` | `research/statistics/*.md` | 经确认可搜索和访问公开 HTTPS 来源 |
-| `sciuq-developer` | `src/sciuq/`、`tests/unit/`、`examples/`、`docs/algorithms/*.md` | 可检查分支和工作区，运行测试需确认 |
-| `sciuq-verification` | `tests/verification/`、`benchmarks/`、`docs/verification/*.md` | 可检查分支和工作区，独立运行验证需确认 |
-| `sciuq-reviewer` | `research/reviews/*.md` | 可查看分支、工作区和差异统计，经确认可检索公开来源，不能修改被审文件 |
+| `sciuq-director` | `research/briefs/*.md`、`research/specifications/*.md`、`research/reports/*.md`、`ai_research/runs/*.md` | 向用户提问、调度六个角色、检查分支和工作区 |
+| `sciuq-literature` | `research/literature/*.md` | 公开检索和指定学术来源 |
+| `sciuq-mathematics` | `research/mathematics/*.md` | 公开检索和指定学术来源 |
+| `sciuq-statistics` | `research/statistics/*.md` | 公开检索和指定学术来源 |
+| `sciuq-developer` | `src/sciuq/`、`tests/unit/`、`examples/`、`docs/algorithms/*.md` | 检查分支和工作区、运行单元测试 |
+| `sciuq-verification` | `tests/verification/`、`benchmarks/`、`docs/verification/*.md` | 检查分支和工作区、运行验证及配置测试 |
+| `sciuq-reviewer` | `research/reviews/*.md` | 公开检索和指定学术来源、检查分支和工作区、查看差异统计 |
 
-分支和工作区检查限于 `git branch --show-current` 和 `git status --short --branch`。审稿员还可运行 `git diff --stat` 和 `git diff --cached --stat`。只有开发和验证角色可申请执行其他未被禁止的命令。请逐条检查并选择单次允许，避免使用 `--auto`。不要批准绕过目录限制、读取凭据、提交、推送、合并或发布的命令。
+公开检索允许 `websearch` 和访问 `doi.org`、`api.crossref.org`、`arxiv.org` 的 HTTPS 链接。其他 HTTPS 链接需确认。分支和工作区检查限于 `git branch --show-current` 和 `git status --short --branch`。审稿员还可运行 `git diff --stat` 和 `git diff --cached --stat`。
 
-### 如何核对权限
+### 免确认测试命令
 
-在项目根目录运行下面的 PowerShell 命令。它会列出本机加载的 SciUQ 角色，最后一行显示指定角色的规则。将 `sciuq-verification` 换成其他角色即可检查对应权限。
+每次选择一种与套件匹配的运行方式。开发使用 `tests/unit`，验证使用 `tests/verification`。以开发为例，允许以下完整命令。
 
 ```powershell
-$agents = opencode debug agents --standalone | ConvertFrom-Json
-$agents | Where-Object id -Like 'sciuq-*' | Format-Table id, mode
+.venv/Scripts/python.exe -m pytest tests/unit
+python -m pytest tests/unit
+python -m unittest discover -s tests/unit
+```
+
+验证角色将末尾路径替换成 `tests/verification`，还可用 `.venv/Scripts/python.exe -m pytest ai_research` 检查集群配置。只有开发和验证角色可以请求执行其他未被禁止的命令。不得批准越权读取、绕过文件限制、提交、推送、合并或发布的命令。
+
+**只自动运行可信工作区内的测试。** 测试会执行代码并继承当前用户的系统权限。虚拟环境隔离 Python 依赖，无法限制文件或网络访问。工具规则不能验证审批状态，也无法识别文件中的全部敏感内容。请把敏感材料放在工作区外，不要使用 `--auto`。
+
+### 核对实际权限
+
+```powershell
+$agents = opencode debug agents | ConvertFrom-Json
+$agents | Where-Object id -Like 'sciuq-*' | Format-Table id, mode, steps
 ($agents | Where-Object id -EQ 'sciuq-verification').permissions | Format-Table action, resource, effect
 ```
 
-应看到一个主角色和六个子角色。[OpenCode 权限规则](https://opencode.ai/docs/permissions/)按顺序匹配，最后一条匹配的规则生效。子角色使用自己的权限。以验证角色为例，写入 `tests/verification/check.py` 应为 `allow`，运行 `python -m pytest tests/verification` 应为 `ask`，写入 `src/sciuq/model.py` 应为 `deny`。这三项只需核对规则，无需实际改文件。
-
-如结果与预期不符，用 `opencode debug config --standalone` 在本机检查配置来源及 [policies](https://opencode.ai/docs/policies/)。不要分享完整配置输出。工具权限无法保证模型、搜索服务或网络可用。`/uq-smoke` 用于检查模型连接和任务分派，按指令禁止写入、执行命令和联网检索。
-
-### 科研审批与数据边界
-
-仅使用公开、通用的合成基准。检索词和网址可能发给外部服务，只能包含公开信息。项目规则拒绝访问外部目录，限制读取和修改匹配 `.env`、`.ssh`、`credentials`、`secrets` 等模式的文件，并默认拒绝未授权的 MCP 工具。文件名规则无法识别所有敏感内容，也无法隔离 Shell、搜索工具或插件。请将敏感材料保存在工作区外。
-
-开发和验证开始前，必须由人确认数学规格和预先声明的测试，并核对独立分支。文件权限无法判断审批状态。负责人要保留实际运行证据、独立验证结果和局限性，交由人审查和决定是否发布。并发数、修订次数和只读任务限制由提示词约定，费用上限请在服务商账户中设置。
-
-## 6. Documentation
-
-- OpenCode Agents: https://opencode.ai/docs/agents/
-- Permissions: https://opencode.ai/docs/permissions/
-- Models: https://opencode.ai/docs/models/
-- Commands: https://opencode.ai/docs/commands/
-- V1 migration: https://opencode.ai/docs/migrate-v1/
+应看到一个主角色和六个子角色。按 [OpenCode 权限规则](https://opencode.ai/docs/permissions/)，最后一条匹配的规则生效，子角色使用自己的权限。验证角色运行 `python -m pytest tests/verification` 应为 `allow`，追加参数应为 `ask`，编辑 `src/sciuq/model.py` 应为 `deny`。权限异常时在本机查看 `opencode debug config` 和 [policies](https://opencode.ai/docs/policies/)。不要分享完整配置输出。
