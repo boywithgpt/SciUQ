@@ -1,5 +1,7 @@
 # Optional AI research support
 
-This directory is reserved for research prompts, literature review procedures, implementation assistance and independent review workflows. See ../AGENTS.md.
+OpenCode is the proposed single research entry point. The seven research roles and five commands are defined in [opencode.json](../opencode.json). See the [setup guide](OPENCode_SETUP.md) and [local model checker](check_models.py).
 
-No AI agent is a scientific authority or a runtime dependency. AI may propose research tasks and draft code; mathematical specifications, numerical verification, independent evidence and human review govern acceptance. No agent implementation is included yet.
+No agent is a scientific authority or a runtime dependency. The initial scope is general-purpose mathematical research using public synthetic benchmarks. AI may draft research tasks and code; mathematical specifications, independent numerical verification and human review govern acceptance. See [AGENTS.md](../AGENTS.md).
+
+The configuration has been created but local model access, permission enforcement and end-to-end delegation have not yet been verified.
