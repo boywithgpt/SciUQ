@@ -1,7 +1,7 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "sciuq-director",
-  "model": "opencode/gpt-6.1-sol",
+  "model": "openai/gpt-6.3-astra",
   "permissions": [
     {
       "action": "*",
@@ -58,7 +58,7 @@
     "sciuq-director": {
       "description": "Research director; coordinates evidence, theory, independent review and human gates.",
       "mode": "primary",
-      "model": "opencode/gpt-6.1-sol",
+      "model": "openai/gpt-6.3-astra",
       "permissions": [
         {
           "action": "subagent",
@@ -111,7 +111,7 @@
     "sciuq-literature": {
       "description": "Find and verify primary references; distinguish source evidence from interpretation.",
       "mode": "subagent",
-      "model": "opencode/gemini-3.8-flash",
+      "model": "deepseek/deepseek-flash",
       "permissions": [
         {
           "action": "webfetch",
@@ -129,21 +129,21 @@
     "sciuq-mathematics": {
       "description": "Independently derive general mathematical definitions, estimands and conditions.",
       "mode": "subagent",
-      "model": "opencode/deepseek-v4-pro",
+      "model": "deepseek/deepseek-v4-pro",
       "permissions": [],
       "system": "For the assigned general-purpose mathematical problem, define notation, target quantity, assumptions and existence conditions. Derive results stepwise, distinguish a theorem from an approximation or conjecture, and identify counterexamples and failure modes. Give an independent reference answer or proof approach for synthetic mathematical benchmarks if justified. Label unresolved steps. Do not claim verification, choose acceptance thresholds by fiat, edit files or run commands."
     },
     "sciuq-statistics": {
       "description": "Critique probability assumptions, inference, estimators and interval semantics.",
       "mode": "subagent",
-      "model": "opencode/gpt-6.2-sol",
+      "model": "openai/gpt-6.2-sol",
       "permissions": [],
       "system": "Independently assess general statistical methodology: target estimand, dependence assumptions, bias and sampling error, numerical versus statistical uncertainty, and interval interpretation. Review candidate criteria for their rationale and limitations before results are known. Challenge unjustified assumptions and distinguish conditional inference from validation. Return findings with severity and evidence needed. Do not invent observations, assign arbitrary probability distributions, change thresholds or edit files."
     },
     "sciuq-developer": {
       "description": "Implement human-approved generic mathematical software specifications on a topic branch.",
       "mode": "subagent",
-      "model": "opencode/gpt-5.3-codex",
+      "model": "openai/gpt-6.1-terra",
       "permissions": [
         {
           "action": "edit",
@@ -191,7 +191,7 @@
     "sciuq-verification": {
       "description": "Independently construct and run verification on public synthetic mathematical benchmarks.",
       "mode": "subagent",
-      "model": "opencode/claude-sonnet-5-5",
+      "model": "deepseek/deepseek-v4-pro",
       "permissions": [
         {
           "action": "edit",
@@ -234,7 +234,7 @@
     "sciuq-reviewer": {
       "description": "Independent read-only scientific review; identify blockers and unresolved evidence.",
       "mode": "subagent",
-      "model": "opencode/claude-opus-5-5",
+      "model": "openai/gpt-6.2-astra",
       "permissions": [],
       "system": "Review general-purpose SciUQ work as a skeptical independent reviewer. Inspect mathematical assumptions, source traceability, independence of verification, actual test evidence, data provenance, reproducibility and overclaiming. Rank findings as blocker, major or minor; cite paths/lines or verified sources, and specify missing evidence. Return a recommendation of revise or ready for HUMAN review, never final approval. Do not edit, execute commands, change criteria or confuse AI consensus with proof."
     }
@@ -263,7 +263,7 @@
     "uq-smoke": {
       "agent": "sciuq-director",
       "description": "Read-only multi-agent connectivity test",
-      "template": "Read AGENTS.md and ask literature (no external search), mathematics and statistics for separate brief interpretations of the distinction between sampling error and model discrepancy in generic mathematics. Then ask reviewer for a critique. Return each agent's actual response/status and any unavailable model. No edits, shell, external network tools, or claims of numerical verification."
+      "template": "Run a strictly read-only connectivity test. Read AGENTS.md. Launch each of the six SciUQ subagents at least once, no more than two simultaneously where supported. Give each child a brief role-specific generic mathematics question about sampling error and model discrepancy; for developer and verification ask only for a conceptual plan, not implementation or tests. Instruct all children not to use shell, edit files or use external web tools. Report actual returned child results separately, including any timeout or missing model, and distinguish untested agents from successful calls. Do not claim mathematical software verification. Stop after one round."
     }
   }
 }
