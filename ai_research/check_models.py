@@ -16,13 +16,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "opencode.json"
 PREFERRED = {
-    "sciuq-director": ("gpt-6.1-sol", ("openai", "opencode")),
-    "sciuq-literature": ("gemini-3.8-flash", ("google", "opencode")),
-    "sciuq-mathematics": ("deepseek-v4-pro", ("deepseek", "opencode")),
-    "sciuq-statistics": ("gpt-6.2-sol", ("openai", "opencode")),
-    "sciuq-developer": ("gpt-5.3-codex", ("openai", "opencode")),
-    "sciuq-verification": ("claude-sonnet-5-5", ("anthropic", "opencode")),
-    "sciuq-reviewer": ("claude-opus-5-5", ("anthropic", "opencode")),
+    "sciuq-director": ("gpt-6.3-astra", ("openai",)),
+    "sciuq-literature": ("deepseek-flash", ("deepseek",)),
+    "sciuq-mathematics": ("deepseek-v4-pro", ("deepseek",)),
+    "sciuq-statistics": ("gpt-6.2-sol", ("openai",)),
+    "sciuq-developer": ("gpt-6.1-terra", ("openai",)),
+    "sciuq-verification": ("deepseek-v4-pro", ("deepseek",)),
+    "sciuq-reviewer": ("gpt-6.2-astra", ("openai",)),
 }
 MODEL_ID = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.:/+-]+$")
 
