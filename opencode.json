@@ -103,6 +103,36 @@
       "steps": 28,
       "permissions": [
         {
+          "action": "shell",
+          "resource": "git switch -c agent/sciuq-updates",
+          "effect": "ask"
+        },
+        {
+          "action": "shell",
+          "resource": "git switch agent/sciuq-updates",
+          "effect": "ask"
+        },
+        {
+          "action": "shell",
+          "resource": "git add -- *",
+          "effect": "ask"
+        },
+        {
+          "action": "shell",
+          "resource": "git diff --cached --name-status",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "git commit -m *",
+          "effect": "ask"
+        },
+        {
+          "action": "shell",
+          "resource": "git push origin refs/heads/agent/sciuq-updates:refs/heads/agent/sciuq-updates",
+          "effect": "ask"
+        },
+        {
           "action": "subagent",
           "resource": "sciuq-literature",
           "effect": "allow"
