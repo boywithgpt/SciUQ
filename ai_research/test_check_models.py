@@ -85,7 +85,7 @@ class ModelChecks(unittest.TestCase):
             "sciuq-developer": "openai/gpt-6.3-astra#high",
             "sciuq-verification": "deepseek/deepseek-flash#high",
             "sciuq-reviewer": "openai/gpt-6.2-astra#high",
-            "sciuq-crosscheck": "google/gemini-4-hydrogen#medium",
+            "sciuq-crosscheck": "google/gemini-4-neon#medium",
         }
         self.assertEqual({name: agent["model"] for name, agent in self.agents.items()}, expected)
         self.assertEqual(self.config["model"], "openai/gpt-6.3-astra")
@@ -106,7 +106,7 @@ class ModelChecks(unittest.TestCase):
                 self.path.unlink()
 
     def test_gemini_is_never_a_bulk_fallback_or_command_override(self):
-        model = "google/gemini-4-hydrogen"
+        model = "google/gemini-4-neon"
         self.config["model"] = "sample/missing"
         self.check("--apply", "--fallback", model, success=False)
         self.path.unlink()
@@ -125,12 +125,18 @@ class ModelChecks(unittest.TestCase):
 
     def test_unavailable_gemini_cannot_be_replaced_by_apply(self):
         catalog = self.catalog.read_text(encoding="utf-8")
-        self.catalog.write_text(catalog.replace("google/gemini-4-hydrogen", "sample/other"), encoding="utf-8")
+        self.catalog.write_text(catalog.replace("google/gemini-4-neon", "google/gemini-4-hydrogen"), encoding="utf-8")
         self.config["model"] = "sample/missing"
         self.check("--apply", "--fallback", "sample/fallback", success=False)
 
+    def test_listed_hydrogen_cannot_replace_neon(self):
+        with self.catalog.open("a", encoding="utf-8") as catalog:
+            catalog.write("\ngoogle/gemini-4-hydrogen")
+        self.agents["sciuq-crosscheck"]["model"] = "google/gemini-4-hydrogen#medium"
+        self.check("--apply", "--fallback", "sample/fallback", success=False)
+
     def test_crosscheck_uses_native_medium_variant(self):
-        binding = {"providerID": "google", "model": "gemini-4-hydrogen", "variant": "medium"}
+        binding = {"providerID": "google", "model": "gemini-4-neon", "variant": "medium"}
         self.agents["sciuq-crosscheck"]["model"] = binding
         self.check()
         for variant in ("low", "high", "xhigh", None):
