@@ -2,7 +2,7 @@
 
 OpenCode uses eight roles and eight commands defined in [opencode.json](../opencode.json). Start with `/uq-study benchmarks/study.example.json` to map a synthetic study or use `/uq-auto` to advance an authorized goal. See the [setup guide](OPENCode_SETUP.md) and [local model checker](check_models.py).
 
-Use `/uq-gemini` with a public or synthetic question for a Gemini 4 Hydrogen second opinion. Only `/uq-auto` and `/uq-review` may initiate this check without a specific request, for a material dispute that remains after review. The role has no tools. The project sets no token cap. Literature and verification use the direct DeepSeek Flash endpoint.
+Use `/uq-gemini` with a public or synthetic question for a Gemini 4 Neon second opinion. Only `/uq-auto` and `/uq-review` may initiate this check without a specific request, for a material dispute that remains after review. The role has no tools. The project sets no token cap. Literature and verification use the direct DeepSeek Flash endpoint.
 
 The research scope spans civil fuel performance calculations across models, operating histories and outputs. The [offline inventory](plan_study.py) checks links between records and questions without model calls. Only public references and general synthetic examples are in scope for this phase. No agent is a scientific authority or a numerical runtime dependency. See [AGENTS.md](../AGENTS.md).
 
