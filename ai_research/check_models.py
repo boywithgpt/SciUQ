@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "opencode.json"
 DIRECTOR = "sciuq-director"
 CROSSCHECK = "sciuq-crosscheck"
-GEMINI = "google/gemini-4-hydrogen"
+GEMINI = "google/gemini-4-neon"
 DEEPSEEK = "deepseek/deepseek-flash"
 ROLES = ("director", "literature", "mathematics", "statistics", "developer", "verification",
          "reviewer", "crosscheck")
