@@ -15,6 +15,7 @@ OUTPUTS = {
     "developer": ("src/sciuq/m.py", "tests/unit/t.py", "examples/m.py", "docs/algorithms/t.md"),
     "verification": ("tests/verification/t.py", "benchmarks/m.py", "docs/verification/t.md"),
     "reviewer": ("research/reviews/t.md",),
+    "crosscheck": (),
 }
 
 
@@ -45,6 +46,15 @@ class ProjectPermissions(unittest.TestCase):
                 self.assertEqual(decision(role, "subagent", "sciuq-" + child),
                                  "allow" if allowed else "deny", (role, child))
             self.assertEqual(decision(role, "subagent", "general"), "deny", role)
+
+    def test_crosscheck_can_answer_before_summary_and_has_no_tools(self):
+        agent = CONFIG["agents"]["sciuq-crosscheck"]
+        self.assertEqual(agent["steps"], 2)
+        self.assertEqual(agent["permissions"], [
+            {"action": "*", "resource": "*", "effect": "deny"}
+        ])
+        for action in ("read", "grep", "glob", "edit", "shell", "webfetch", "websearch"):
+            self.assertEqual(decision("crosscheck", action, "README.md"), "deny", action)
 
     def test_separate_outputs(self):
         for role in OUTPUTS:
