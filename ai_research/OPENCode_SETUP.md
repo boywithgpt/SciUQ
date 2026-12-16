@@ -16,28 +16,28 @@ AI 无权批准科学假设、改变验收标准、合并或发布。数值核�
 
 ## 2. 模型与步骤上限
 
-[项目配置](../opencode.json) 是模型绑定的来源。下表为仓库默认值。步骤上限用于控制长时间循环，属于可调整的初始设置。
+[项目配置](../opencode.json) 中的每个角色分别指定模型和[推理档位](https://opencode.ai/docs/models/#variants)。`#` 后为档位，文献角色使用模型默认档。步骤上限控制工具循环。
 
 | 角色 | 模型与档位 | 步骤上限 | 工作重点 |
 | --- | --- | ---: | --- |
-| `sciuq-director` | `openai/gpt-6.3-astra` | 28 | 判断缺口、分派、复核审批、汇总 |
+| `sciuq-director` | `openai/gpt-6.3-astra#high` | 28 | 判断缺口、分派、复核审批、汇总 |
 | `sciuq-literature` | `deepseek/deepseek-flash` | 12 | 核查原始来源和适用范围 |
-| `sciuq-mathematics` | `openai/gpt-6.1-sol` | 10 | 定义、推导和误差分析 |
-| `sciuq-statistics` | `openai/gpt-6.2-sol` | 10 | 假设、估计偏差和区间解释 |
-| `sciuq-developer` | `openai/gpt-6.1-terra` | 24 | 按批准的规格实现和单元测试 |
-| `sciuq-verification` | `deepseek/deepseek-flash` | 24 | 独立参考解、测试和复现 |
-| `sciuq-reviewer` | `openai/gpt-6.2-astra` | 14 | 检查证据、缺陷和结论边界 |
-| `sciuq-crosscheck` | `google/gemini-4-hydrogen#low` | 2 | 仅据所给信息复核一项关键假设，在对话中答复 |
+| `sciuq-mathematics` | `openai/gpt-6.2-sol#xhigh` | 10 | 定义、推导和误差分析 |
+| `sciuq-statistics` | `openai/gpt-6.2-sol#high` | 10 | 假设、估计偏差和区间解释 |
+| `sciuq-developer` | `openai/gpt-6.3-astra#high` | 24 | 按批准的规格实现和单元测试 |
+| `sciuq-verification` | `deepseek/deepseek-flash#high` | 24 | 独立参考解、测试和复现 |
+| `sciuq-reviewer` | `openai/gpt-6.2-astra#high` | 14 | 检查证据、缺陷和结论边界 |
+| `sciuq-crosscheck` | `google/gemini-4-hydrogen#medium` | 2 | 仅据所给信息复核一项关键假设，在对话中答复 |
 
 截至 2026-12-16，[DeepSeek 官方模型表](https://api-docs.deepseek.com/quick_start/pricing)将 `deepseek-flash` 指向 V4.1-Flash-1214。项目仅使用这个直连入口，并从项目模型目录隐藏旧的 V4-Pro。入口对应的版本由服务商维护。升级时重新核对官方映射和本机目录，记录实际使用日期及版本。
 
-数学推导、开发和独立验证使用不同模型。文献与验证共用 DeepSeek。验证角色必须先从已批准的定义或独立来源推导并记录期望值，再看实现、数学草稿和实测输出，说明已接触过哪些答案。模型意见一致不能代替独立证据。
+负责人和开发共用 GPT-6.3 Astra。数学和统计共用 GPT-6.2 Sol，文献和验证共用 DeepSeek Flash。推理档位不同也可能重复相同的错误。数学、开发和验证分别使用不同模型。验证角色必须先从已批准的定义或独立来源推导并记录期望值，再看实现、数学草稿和实测输出，说明已接触过哪些答案。模型意见一致不能代替独立证据。
 
 ### Gemini 4 的调用原则
 
 用 `/uq-gemini` 主动请求第二意见。仅在 `/uq-auto` 或 `/uq-review` 的常规审稿后，仍有可能改变结论的关键争议时，负责人才可自主调用一次。复核聚焦一个问题，保留必要的定义、条件和证据，省去完整对话、附件、文件路径和无关材料。复用已有结论，禁止把 Gemini 用作批量回退模型。
 
-选用 [Gemini 4 Hydrogen](https://ai.google.dev/gemini-api/docs/pricing#gemini-4-hydrogen) 的原生 [low 思考档](https://ai.google.dev/gemini-api/docs/thinking#understanding-thinking-levels)。**项目不设置输入、输出 token 上限或回答字数上限。** 负责人检查答复是否覆盖问题和依据。若发现截断，只向原角色追问缺失部分，合并后再答复。若仍不完整，明确标出缺失内容，不以片段代替结论。服务商的上下文窗口、生成限制和网络状况仍会影响返回结果。
+选用 [Gemini 4 Hydrogen](https://ai.google.dev/gemini-api/docs/pricing#gemini-4-hydrogen) 的原生 [中等思考档（medium）](https://ai.google.dev/gemini-api/docs/thinking#understanding-thinking-levels)。**项目不设置输入、输出 token 上限或回答字数上限。** 负责人检查答复是否覆盖问题和依据。若发现截断，只向原角色追问缺失部分，合并后再答复。若仍不完整，明确标出缺失内容，不以片段代替结论。服务商的上下文窗口、生成限制和网络状况仍会影响返回结果。
 
 [OpenCode 的 steps 设置](https://opencode.ai/docs/agents/#steps)在最后一步关闭工具并要求总结。复核角色禁用工具，正常一次作答。步骤上限设为 2，避免首轮就被要求总结。新的用户输入会重置步骤计数。每次最多两个活跃子任务、文献每项任务最多三次搜索和四次抓取、其他可检索的研究角色各最多一次搜索和两次抓取，这些是提示词约定。一个子任务可能包含多次模型请求。
 
@@ -53,15 +53,15 @@ python -m unittest discover -s ai_research
 
 使用兼容 V2 的 OpenCode。默认检查[常驻服务](https://opencode.ai/docs/cli/#background-service)。使用 `opencode --standalone` 时，改用 `python ai_research/check_models.py --standalone` 检查独立服务。两个目录可能不同。也可以用 `--catalog models.txt` 检查已保存的 UTF-8 模型清单。
 
-检查器核对默认模型、八个角色、八个命令以及命令中显式覆盖的模型。它检查复核角色的 `#low` 配置，拒绝其他 Gemini 绑定、旧 DeepSeek 型号和第三方 DeepSeek 路由。目录只证明列有基础 ID，无法确认变体、账户授权、费用或推理能力。已有会话可以保留单独选择的模型，命令也可以[覆盖会话模型](https://opencode.ai/docs/commands/#execution)。修改后在项目根目录新建会话。
+检查器核对默认模型、八个角色、八个命令以及命令中显式覆盖的模型。它检查复核角色的 `#medium` 配置，拒绝其他 Gemini 绑定、旧 DeepSeek 型号和第三方 DeepSeek 路由。离线测试逐项核对八个角色的默认模型和档位。目录只证明列有基础 ID，无法确认变体、账户授权、费用或推理能力。已有会话可以保留单独选择的模型，命令也可以[覆盖会话模型](https://opencode.ai/docs/commands/#execution)。修改后在项目根目录新建会话。
 
-如果出现 `MISSING`，先在相同运行模式下核对 `/connect` 和 `/models`。例如，当独立目录缺少主模型且列出了 `openai/gpt-6.2-sol` 时，可以预览替换结果。
+如果出现 `MISSING`，先在相同运行模式下核对 `/connect` 和 `/models`。如果仅独立目录缺少负责人和开发共用的 `openai/gpt-6.3-astra`，可用常驻服务保留原分配。若独立目录列出了 `openai/gpt-6.2-sol`，也可以预览替换结果。
 
 ```powershell
 python ai_research/check_models.py --standalone --fallback openai/gpt-6.2-sol
 ```
 
-预览仍有缺项时返回非零。仅在确定采用替代模型后才追加 `--apply`。这会改写两种模式共用的项目配置，只替换不在目录中的默认或常规角色模型。请检查共享角色提示和 `git diff -- opencode.json`。缺失 Gemini、命令覆盖无效或配置结构不完整时不会部分写入。Gemini 不可用时可跳过交叉复核，继续其他工作。
+预览仍有缺项时返回非零。仅在确定采用替代模型后才追加 `--apply`。这会改写两种模式共用的项目配置，只替换不在目录中的默认或常规角色模型。替换会清除对应的推理档位，需重新核对。请检查共享角色提示和 `git diff -- opencode.json`。缺失 Gemini、命令覆盖无效或配置结构不完整时不会部分写入。Gemini 不可用时可跳过交叉复核，继续其他工作。
 
 标准库可以运行配置测试。需要在新电脑上复现本项目的 Windows 测试环境时，若尚未创建 `.venv`，先运行 `python -m venv .venv`，再执行以下命令。无需额外的 OpenCode 插件。
 
@@ -121,11 +121,12 @@ python -m unittest discover -s tests/unit
 
 **只自动运行可信工作区内的测试。** 测试会执行代码并继承当前用户的系统权限。虚拟环境隔离 Python 依赖，无法限制文件或网络访问。工具规则不能验证审批状态，也无法识别文件中的全部敏感内容。请把敏感材料放在工作区外，不要使用 `--auto`。
 
-### 核对实际权限
+### 核对实际模型、档位与权限
 
 ```powershell
 $agents = opencode debug agents | ConvertFrom-Json
-$agents | Where-Object id -Like 'sciuq-*' | Format-Table id, mode, steps
+$agents | Where-Object id -Like 'sciuq-*' | Format-Table id, mode, steps,
+    @{Name='Model'; Expression={$_.model.id}}, @{Name='Variant'; Expression={$_.model.variant}}
 ($agents | Where-Object id -EQ 'sciuq-verification').permissions | Format-Table action, resource, effect
 ```
 

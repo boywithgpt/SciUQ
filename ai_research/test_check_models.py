@@ -77,12 +77,21 @@ class ModelChecks(unittest.TestCase):
         self.check("--apply")
 
     def test_project_defaults(self):
-        flash = "deepseek/deepseek-flash"
-        self.assertEqual(self.agents["sciuq-literature"]["model"], flash)
-        self.assertEqual(self.agents["sciuq-verification"]["model"], flash)
-        self.assertEqual(self.agents["sciuq-mathematics"]["model"], "openai/gpt-6.1-sol")
+        expected = {
+            "sciuq-director": "openai/gpt-6.3-astra#high",
+            "sciuq-literature": "deepseek/deepseek-flash",
+            "sciuq-mathematics": "openai/gpt-6.2-sol#xhigh",
+            "sciuq-statistics": "openai/gpt-6.2-sol#high",
+            "sciuq-developer": "openai/gpt-6.3-astra#high",
+            "sciuq-verification": "deepseek/deepseek-flash#high",
+            "sciuq-reviewer": "openai/gpt-6.2-astra#high",
+            "sciuq-crosscheck": "google/gemini-4-hydrogen#medium",
+        }
+        self.assertEqual({name: agent["model"] for name, agent in self.agents.items()}, expected)
+        self.assertEqual(self.config["model"], "openai/gpt-6.3-astra")
+        for command in self.config["commands"].values():
+            self.assertNotIn("model", command)
         self.assertTrue(self.config["providers"]["deepseek"]["models"]["deepseek-v4-pro"]["disabled"])
-        self.assertEqual(self.agents["sciuq-crosscheck"]["model"], "google/gemini-4-hydrogen#low")
         self.assertEqual(self.config["commands"]["uq-gemini"]["agent"], "sciuq-director")
         self.assertIn("exclude sciuq-crosscheck", self.config["commands"]["uq-smoke"]["template"].lower())
         self.check()
@@ -120,13 +129,18 @@ class ModelChecks(unittest.TestCase):
         self.config["model"] = "sample/missing"
         self.check("--apply", "--fallback", "sample/fallback", success=False)
 
-    def test_crosscheck_uses_native_low_variant(self):
-        binding = {"providerID": "google", "model": "gemini-4-hydrogen", "variant": "low"}
+    def test_crosscheck_uses_native_medium_variant(self):
+        binding = {"providerID": "google", "model": "gemini-4-hydrogen", "variant": "medium"}
         self.agents["sciuq-crosscheck"]["model"] = binding
         self.check()
-        self.path.unlink()
-        binding["variant"] = "high"
-        self.check(success=False)
+        for variant in ("low", "high", "xhigh", None):
+            with self.subTest(variant=variant):
+                self.path.unlink()
+                if variant is None:
+                    del binding["variant"]
+                else:
+                    binding["variant"] = variant
+                self.check(success=False)
 
     def test_no_project_token_ceiling(self):
         normalized = json.dumps(self.config).lower().replace("_", "")

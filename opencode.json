@@ -99,7 +99,7 @@
     "sciuq-director": {
       "description": "Coordinate uncertainty studies across civil fuel performance models, outputs and histories.",
       "mode": "primary",
-      "model": "openai/gpt-6.3-astra",
+      "model": "openai/gpt-6.3-astra#high",
       "steps": 28,
       "permissions": [
         {
@@ -217,7 +217,7 @@
     "sciuq-mathematics": {
       "description": "Define estimands for scalar, multi-output, trajectory and field responses.",
       "mode": "subagent",
-      "model": "openai/gpt-6.1-sol",
+      "model": "openai/gpt-6.2-sol#xhigh",
       "steps": 10,
       "permissions": [
         {
@@ -256,7 +256,7 @@
     "sciuq-statistics": {
       "description": "Audit sampling, dependencies, condition weights and coverage claims.",
       "mode": "subagent",
-      "model": "openai/gpt-6.2-sol",
+      "model": "openai/gpt-6.2-sol#high",
       "steps": 10,
       "permissions": [
         {
@@ -295,7 +295,7 @@
     "sciuq-developer": {
       "description": "Implement approved uncertainty methods independently of fuel performance solver software.",
       "mode": "subagent",
-      "model": "openai/gpt-6.1-terra",
+      "model": "openai/gpt-6.3-astra#high",
       "steps": 24,
       "permissions": [
         {
@@ -384,7 +384,7 @@
     "sciuq-verification": {
       "description": "Check general uncertainty methods on independent synthetic cases across response types.",
       "mode": "subagent",
-      "model": "deepseek/deepseek-flash",
+      "model": "deepseek/deepseek-flash#high",
       "steps": 24,
       "permissions": [
         {
@@ -473,7 +473,7 @@
     "sciuq-reviewer": {
       "description": "Audit the applicability of fuel performance conclusions to the stated models, responses and regimes.",
       "mode": "subagent",
-      "model": "openai/gpt-6.2-astra",
+      "model": "openai/gpt-6.2-astra#high",
       "steps": 14,
       "permissions": [
         {
@@ -532,7 +532,7 @@
     "sciuq-crosscheck": {
       "description": "Challenge a disputed assumption from a self-contained public brief, in chat only.",
       "mode": "subagent",
-      "model": "google/gemini-4-hydrogen#low",
+      "model": "google/gemini-4-hydrogen#medium",
       "steps": 2,
       "permissions": [
         {
