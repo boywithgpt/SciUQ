@@ -18,26 +18,39 @@ from tempfile import NamedTemporaryFile
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "opencode.json"
 DIRECTOR = "sciuq-director"
-ROLES = ("director", "literature", "mathematics", "statistics", "developer", "verification", "reviewer")
-COMMANDS = ("uq-study", "uq-auto", "uq-research", "uq-develop", "uq-review", "uq-report", "uq-smoke")
+CROSSCHECK = "sciuq-crosscheck"
+GEMINI = "google/gemini-4-hydrogen"
+DEEPSEEK = "deepseek/deepseek-flash"
+ROLES = ("director", "literature", "mathematics", "statistics", "developer", "verification",
+         "reviewer", "crosscheck")
+COMMANDS = ("uq-study", "uq-auto", "uq-research", "uq-develop", "uq-review", "uq-report",
+            "uq-smoke", "uq-gemini")
 MODEL_ID = re.compile(r"[^/#\s]+/[^#\s]+")
 
 
-def model_name(value: object) -> str:
-    """Normalize the two V2 config forms without changing the original binding."""
+def checked_model(name: str, value: object) -> tuple[str, str]:
+    """Normalize both V2 forms and enforce project routes even for listed aliases."""
     if isinstance(value, dict):
         if (set(value) - {"providerID", "model", "variant"}
                 or not all(isinstance(v, str) and v and "#" not in v for v in value.values())
                 or "/" in value.get("providerID", "")):
             raise ValueError("invalid expanded model")
-        value = f"{value.get('providerID', '')}/{value.get('model', '')}"
+        suffix = f"#{value['variant']}" if "variant" in value else ""
+        value = f"{value.get('providerID', '')}/{value.get('model', '')}{suffix}"
     if not isinstance(value, str):
         raise ValueError("expected a provider/model binding")
     # The model list exposes base IDs, not available reasoning variants.
     base, separator, variant = value.partition("#")
     if not MODEL_ID.fullmatch(base) or (separator and not re.fullmatch(r"[^#\s]+", variant)):
         raise ValueError("invalid provider/model or variant")
-    return base
+    if name == CROSSCHECK:
+        if base != GEMINI or variant != "low":
+            raise ValueError(f"expected {GEMINI}#low for the second opinion")
+    elif "gemini" in base.lower():
+        raise ValueError(f"Gemini is reserved for {CROSSCHECK}")
+    if "deepseek" in base.lower() and base != DEEPSEEK:
+        raise ValueError(f"use only {DEEPSEEK} for DeepSeek")
+    return base, variant
 
 
 def bindings(config: dict) -> dict[str, dict]:
@@ -57,12 +70,16 @@ def bindings(config: dict) -> dict[str, dict]:
                 or agent.get("disabled") or agent.get("hidden")):
             raise ValueError(f"expected an available {mode} agent named {name}")
         nodes[name] = agent
+    for name, agent in agents.items():
+        if name not in nodes and isinstance(agent, dict) and "model" in agent:
+            checked_model(name, agent["model"])
     for name in COMMANDS:
         command = commands.get(name)
         if (not isinstance(command, dict) or command.get("agent") != DIRECTOR
                 or not isinstance(command.get("template"), str) or not command["template"].strip()):
             raise ValueError(f"expected a /{name} template routed to {DIRECTOR}")
-        if "model" in command:
+    for name, command in commands.items():
+        if isinstance(command, dict) and "model" in command:
             nodes[f"/{name}"] = command
     return nodes
 
@@ -113,8 +130,13 @@ def main() -> int:
     listed = {line.strip() for line in clean.splitlines() if MODEL_ID.fullmatch(line.strip())}
     if not listed:
         parser.error("No provider/model entries detected; use /models to inspect your project.")
-    if args.fallback and args.fallback not in listed:
-        parser.error("Explicit fallback is not present in the local catalog.")
+    if args.fallback:
+        if args.fallback not in listed:
+            parser.error("Explicit fallback is not present in the local catalog.")
+        try:
+            checked_model("fallback", args.fallback)
+        except ValueError as exc:
+            parser.error(f"Invalid fallback: {exc}")
 
     try:
         config = json.loads(CONFIG.read_text(encoding="utf-8-sig"))
@@ -126,18 +148,18 @@ def main() -> int:
     groups = defaultdict(list)
     for name, node in nodes.items():
         try:
-            base = model_name(node.get("model"))
+            base, variant = checked_model(name, node.get("model"))
         except ValueError as exc:
             parser.error(f"{name}: {exc}")
         if base not in listed:
             missing.append(name)
             print(f"MISSING: {name}: {base}")
-            if not args.fallback or name.startswith("/"):
+            if not args.fallback or name.startswith("/") or name == CROSSCHECK:
                 continue
             base = args.fallback
             print(f"  Proposed fallback: {base}")
         else:
-            print(f"{name}: {base}")
+            print(f"{name}: {base}" + (f"#{variant}" if variant else ""))
         if name.startswith("sciuq-"):
             groups[base].append(name)
 
@@ -147,6 +169,9 @@ def main() -> int:
     print("Catalog check only. Variants, authorization and inference were not tested.")
     if not missing:
         return 0
+    if CROSSCHECK in missing:
+        print("Gemini unavailable. Check /connect or skip the optional cross-check. No file changed.")
+        return 2
     if any(name.startswith("/") for name in missing):
         print("Correct the command override in opencode.json. No file changed.")
         return 2

@@ -76,6 +76,63 @@ class ModelChecks(unittest.TestCase):
         }
         self.check("--apply")
 
+    def test_project_defaults(self):
+        flash = "deepseek/deepseek-flash"
+        self.assertEqual(self.agents["sciuq-literature"]["model"], flash)
+        self.assertEqual(self.agents["sciuq-verification"]["model"], flash)
+        self.assertEqual(self.agents["sciuq-mathematics"]["model"], "openai/gpt-6.1-sol")
+        self.assertTrue(self.config["providers"]["deepseek"]["models"]["deepseek-v4-pro"]["disabled"])
+        self.assertEqual(self.agents["sciuq-crosscheck"]["model"], "google/gemini-4-hydrogen#low")
+        self.assertEqual(self.config["commands"]["uq-gemini"]["agent"], "sciuq-director")
+        self.assertIn("exclude sciuq-crosscheck", self.config["commands"]["uq-smoke"]["template"].lower())
+        self.check()
+
+    def test_reject_noncurrent_deepseek_even_when_listed(self):
+        for old in ("deepseek/deepseek-v4-pro", "deepseek/deepseek-chat", "relay/deepseek-v4-flash"):
+            with self.subTest(model=old):
+                with self.catalog.open("a", encoding="utf-8") as catalog:
+                    catalog.write("\n" + old)
+                self.agents["sciuq-verification"]["model"] = old
+                self.check("--apply", "--fallback", "sample/fallback", success=False)
+                self.path.unlink()
+
+    def test_gemini_is_never_a_bulk_fallback_or_command_override(self):
+        model = "google/gemini-4-hydrogen"
+        self.config["model"] = "sample/missing"
+        self.check("--apply", "--fallback", model, success=False)
+        self.path.unlink()
+        self.config["commands"]["uq-report"]["model"] = model
+        self.check("--apply", "--fallback", "sample/fallback", success=False)
+
+    def test_old_deepseek_cannot_return_via_fallback_or_extra_agent(self):
+        old = "deepseek/deepseek-v4-pro"
+        with self.catalog.open("a", encoding="utf-8") as catalog:
+            catalog.write("\n" + old)
+        self.config["model"] = "sample/missing"
+        self.check("--apply", "--fallback", old, success=False)
+        self.path.unlink()
+        self.agents["other"] = {"model": old}
+        self.check("--apply", "--fallback", "sample/fallback", success=False)
+
+    def test_unavailable_gemini_cannot_be_replaced_by_apply(self):
+        catalog = self.catalog.read_text(encoding="utf-8")
+        self.catalog.write_text(catalog.replace("google/gemini-4-hydrogen", "sample/other"), encoding="utf-8")
+        self.config["model"] = "sample/missing"
+        self.check("--apply", "--fallback", "sample/fallback", success=False)
+
+    def test_crosscheck_uses_native_low_variant(self):
+        binding = {"providerID": "google", "model": "gemini-4-hydrogen", "variant": "low"}
+        self.agents["sciuq-crosscheck"]["model"] = binding
+        self.check()
+        self.path.unlink()
+        binding["variant"] = "high"
+        self.check(success=False)
+
+    def test_no_project_token_ceiling(self):
+        normalized = json.dumps(self.config).lower().replace("_", "")
+        for field in ("maxtokens", "maxoutputtokens", "maxcompletiontokens", "maxinputtokens"):
+            self.assertNotIn(f'"{field}"', normalized)
+
     def test_unknown_top_level_model(self):
         self.config["model"] = "sample/missing"
         self.check(success=False)
