@@ -2,7 +2,18 @@
 
 **研究目标**是为各类民用核燃料性能分析计算建立一套可复核的方法。无论手头是一次计算、整批历史结果，还是可反复运行的模型，研究都要回答三个问题：哪些因素影响结果，现有证据能支持多大范围的结论，还需要补充什么计算或观测？
 
-> 当前处于研究设计阶段。已有离线研究清单工具、合成算例、研究流程和 OpenCode 配置。尚未实现经过验证的数值不确定性引擎，也未验证任何燃料性能模型。
+## 当前研究与历史记录
+
+**当前研究 · [UQ-SAMPLE-01 r2 有限样本传播与抽样精度](research/specifications/UQ-SAMPLE-01-r2.md)**
+
+固定计算次数时，抽样设计如何影响均值、方差、尾部事件和组间差值的估计精度？可先读 [r1 解析报告](research/reports/UQ-SAMPLE-01-r1.md)，再按 [r2 任务书](research/briefs/UQ-SAMPLE-01-r2.md)审阅修订规格。r2 待人工批准，尚未开发或运行抽样实验。
+
+| 历史研究 | 回查入口 | 本地 Git 标签 |
+| --- | --- | --- |
+| MULTI · 二输入多目标归因 | [归档索引](research/reports/UQ-MULTI-01-r2-archive.md)保留首次结果与修正记录。SAMPLE 沿用其 [P、T 合成模型定义](research/specifications/UQ-MULTI-01-r2.md) | `archive/uq-multi-01-r2` |
+| ATTR · 来源归因，PI · 预测区间 | [ATTR 核查记录](research/reports/UQ-ATTR-01-r1-ver02.md)和 [PI 研究提案](research/reports/UQ-PI-01-r1.md) | `archive/uq-attr-pi` |
+
+本地分支 `codex/research/uq-sample-01` 从 MULTI 归档点延续。运行 `git log --oneline archive/uq-multi-01-r2..codex/research/uq-sample-01` 可只看新阶段的提交。归档保留历史核查中的失败记录，不代表科学验收或燃料性能模型验证。
 
 ## 研究范围
 
