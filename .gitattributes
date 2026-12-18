@@ -1,0 +1,6 @@
+# Preserve the source bytes recorded in the UQ-SAMPLE-01 r2 experiment manifest.
+/src/sciuq/sample.py text eol=lf
+/examples/uq_sample_01_r2.py text eol=lf
+# The verification record also identifies these two files by SHA-256.
+/tests/verification/test_uq_sample_01_r2.py text eol=lf
+/docs/verification/UQ-SAMPLE-01-r2-dev01-reference.md text eol=lf
