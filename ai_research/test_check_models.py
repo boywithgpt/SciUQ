@@ -78,14 +78,14 @@ class ModelChecks(unittest.TestCase):
 
     def test_project_defaults(self):
         expected = {
-            "sciuq-director": "openai/gpt-6.3-astra#high",
+            "sciuq-director": "openai/gpt-6.3-astra#medium",
             "sciuq-literature": "deepseek/deepseek-flash",
-            "sciuq-mathematics": "openai/gpt-6.2-sol#xhigh",
+            "sciuq-mathematics": "openai/gpt-6.2-sol#high",
             "sciuq-statistics": "openai/gpt-6.2-sol#high",
-            "sciuq-developer": "openai/gpt-6.3-astra#high",
+            "sciuq-developer": "openai/gpt-6.3-astra",
             "sciuq-verification": "deepseek/deepseek-flash#high",
-            "sciuq-reviewer": "openai/gpt-6.2-astra#high",
-            "sciuq-crosscheck": "google/gemini-4-neon#medium",
+            "sciuq-reviewer": "deepseek/deepseek-flash#high",
+            "sciuq-crosscheck": "google/gemini-4-neon#high",
         }
         self.assertEqual({name: agent["model"] for name, agent in self.agents.items()}, expected)
         self.assertEqual(self.config["model"], "openai/gpt-6.3-astra")
@@ -132,14 +132,14 @@ class ModelChecks(unittest.TestCase):
     def test_listed_hydrogen_cannot_replace_neon(self):
         with self.catalog.open("a", encoding="utf-8") as catalog:
             catalog.write("\ngoogle/gemini-4-hydrogen")
-        self.agents["sciuq-crosscheck"]["model"] = "google/gemini-4-hydrogen#medium"
+        self.agents["sciuq-crosscheck"]["model"] = "google/gemini-4-hydrogen#high"
         self.check("--apply", "--fallback", "sample/fallback", success=False)
 
-    def test_crosscheck_uses_native_medium_variant(self):
-        binding = {"providerID": "google", "model": "gemini-4-neon", "variant": "medium"}
+    def test_crosscheck_uses_native_high_variant(self):
+        binding = {"providerID": "google", "model": "gemini-4-neon", "variant": "high"}
         self.agents["sciuq-crosscheck"]["model"] = binding
         self.check()
-        for variant in ("low", "high", "xhigh", None):
+        for variant in ("low", "medium", "xhigh", None):
             with self.subTest(variant=variant):
                 self.path.unlink()
                 if variant is None:

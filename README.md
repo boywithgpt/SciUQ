@@ -2,7 +2,42 @@
 
 **研究目标**是为各类民用核燃料性能分析计算建立一套可复核的方法。无论手头是一次计算、整批历史结果，还是可反复运行的模型，研究都要回答三个问题：哪些因素影响结果，现有证据能支持多大范围的结论，还需要补充什么计算或观测？
 
-> 当前处于研究设计阶段。已有离线研究清单工具、合成算例、研究流程和 OpenCode 配置。尚未实现经过验证的数值不确定性引擎，也未验证任何燃料性能模型。
+## 当前研究进展 · 2026-12-18
+
+**如果一批计算没有出现超越事件，能把事件概率的上限压到多低？** [SAMPLE-01](research/reports/UQ-SAMPLE-01-r3-progress01.md) 用合成实验研究抽样精度，[SAMPLE-02](research/reports/UQ-SAMPLE-02-r2.md) 进一步研究从零次到任意次命中的单侧置信上限。当前结果仅适用于定义明确的合成模拟，不提供实际燃料性能或未来观测的验证结论。
+
+### 实验发现 · 增加样本能否减少漏检？
+
+[SAMPLE-01 r2 实验](research/reports/UQ-SAMPLE-01-r2-progress01.md)完成了 11 种配置、3 档预算，每种组合 100 批，共 **3,300 批、231 万次标量求值**。按抽样设计计有 210 万个独立单位，共用输入的两次求值算一对。全部计划求值已完成，详见[实验总账](examples/UQ-SAMPLE-01-r2-dev01/ledger.json)和[分格结果](examples/UQ-SAMPLE-01-r2-dev01/cells.jsonl)。
+
+以合成条件 T-A 的事件 **Y > 2.25** 为例，连续输入下的概率为 0.5%。下表给出每 100 批中一次也没命中的批数。
+
+| 幅值网格 | 每批 100 次 | 每批 400 次 | 每批 1,600 次 |
+| --- | ---: | ---: | ---: |
+| 100 点 | 62 | 11 | 0 |
+| 32 点 | 100 | 100 | 100 |
+
+32 点网格的最大幅值只有 63/64，达不到该事件要求的尾带。**增加抽样次数无法补回网格遗漏的区域。** 因此，报告概率上限前需要先明确目标是网格输入还是连续输入。
+
+### 理论进展 · 同样零命中，抽样设计会改变上限
+
+- [SAMPLE-02 r1](research/reports/UQ-SAMPLE-02-r1.md) 研究预先选定的单一事件。固定 100 次求值且全部未命中时，独立同分布抽样的单侧 95% 上限为 **2.952%**。若是 50 个共用输入的独立配对，允许任意对内依赖，上限为 **5.816%**。两者均向上取整到 0.001 个百分点。
+- [SAMPLE-02 r2](research/reports/UQ-SAMPLE-02-r2.md) 将推导扩展到任意命中数。固定分层和共用输入配对一般不能直接套用独立同分布的二项上限。[嵌套事件反例](research/statistics/UQ-SAMPLE-02-r2.md)中，两项分别满足 95% 覆盖要求，同时覆盖率只有 **92%**。这是解析反例，尚无覆盖实验。下一步是独立核查[最优化与数值误差界](research/specifications/UQ-SAMPLE-02-r2.md)。
+
+### 软件验证与待审事项
+
+[SAMPLE-01 r3](research/reports/UQ-SAMPLE-01-r3-dev01.md) 在指定测试中阻断了配对坐标冲突后的无效统计贡献。该轮单测 174/174 通过，独立验证首次通过 139/143，修正验证夹具后通过 142/143。复测中本题 8 个测试函数均通过，[历史 ATTR 测试](docs/verification/UQ-SAMPLE-01-r3-dev01-fix01.md)仍有 1 项失败。r3 只重放了 11 个配置的首批并核对历史摘要，未新增正式实验。
+
+**[技术审查结论仍为需修订](research/reviews/UQ-SAMPLE-01-r3-dev01-fix01.md)。** 部分规定子例缺少独立核验，重复配对键还可能导致另一组合法描述被清空。[r4 提案](research/specifications/UQ-SAMPLE-01-r4.md)限定了修订范围和补测要求，待人工批准，尚未开发。以上测试数字来自存档记录，公开日志用 `<repo>` 代替本机路径。
+
+## 历史研究与追溯
+
+| 历史研究 | 回查入口 | Git 标签 |
+| --- | --- | --- |
+| MULTI · 二输入多目标归因 | [归档索引](research/reports/UQ-MULTI-01-r2-archive.md)保留首次结果与修正记录。SAMPLE 沿用其 [P、T 合成模型定义](research/specifications/UQ-MULTI-01-r2.md) | `archive/uq-multi-01-r2` |
+| ATTR · 来源归因，PI · 预测区间 | [ATTR 核查记录](research/reports/UQ-ATTR-01-r1-ver02.md)和 [PI 研究提案](research/reports/UQ-PI-01-r1.md) | `archive/uq-attr-pi` |
+
+当前研究分支 `codex/research/uq-sample-01` 从 MULTI 归档点延续。[SAMPLE-01 r1 解析报告](research/reports/UQ-SAMPLE-01-r1.md)和 [r2 实验规格](research/specifications/UQ-SAMPLE-01-r2.md)记录了起始问题与判据。运行 `git log --oneline archive/uq-multi-01-r2..codex/research/uq-sample-01` 可只看新阶段的提交。归档保留历史失败记录，不代表科学验收。
 
 ## 研究范围
 
