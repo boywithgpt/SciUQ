@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "opencode.json"
 DIRECTOR = "sciuq-director"
 CROSSCHECK = "sciuq-crosscheck"
-GEMINI = "google/gemini-4-hydrogen"
+GEMINI = "google/gemini-4-neon#high"
 DEEPSEEK = "deepseek/deepseek-flash"
 ROLES = ("director", "literature", "mathematics", "statistics", "developer", "verification",
          "reviewer", "crosscheck")
@@ -44,8 +44,8 @@ def checked_model(name: str, value: object) -> tuple[str, str]:
     if not MODEL_ID.fullmatch(base) or (separator and not re.fullmatch(r"[^#\s]+", variant)):
         raise ValueError("invalid provider/model or variant")
     if name == CROSSCHECK:
-        if base != GEMINI or variant != "medium":
-            raise ValueError(f"expected {GEMINI}#medium for the second opinion")
+        if value != GEMINI:
+            raise ValueError(f"expected {GEMINI} for the second opinion")
     elif "gemini" in base.lower():
         raise ValueError(f"Gemini is reserved for {CROSSCHECK}")
     if "deepseek" in base.lower() and base != DEEPSEEK:

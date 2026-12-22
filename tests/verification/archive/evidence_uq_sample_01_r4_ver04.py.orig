@@ -1,0 +1,2039 @@
+"""Independent verification for UQ-SAMPLE-01-r4-ver04 (inputs A-H).
+
+Expectations come from the answer-free brief/inputs and the pre-interface
+reference docs/verification/UQ-SAMPLE-01-r4-ver04-reference.md (plus its
+post-interface errata). Imports are unified to src.sciuq; no old test is
+imported as an oracle and no implementation result is used to choose an
+expected value, key or field.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from fractions import Fraction as Q
+from math import comb
+import random
+
+import pytest
+
+from src.sciuq import sample, sample_r4 as r4
+
+Row = sample.Row
+Failure = sample.Failure
+OK = "OK"
+INVALID = "INVALID_DOMAIN"
+OUT = "OUT_OF_SCOPE"
+CONFLICT = "INCOMPATIBLE"
+MISSING = "MISSING_EVIDENCE"
+DESC = "DESCRIPTIVE_ONLY"
+TAIL = {"A": Q(1, 100), "B": Q(1, 25)}
+WEIGHTS = (Q(1, 2), Q(9, 10))
+VERSION = "UQ-SAMPLE-01-r4"
+
+
+# ---------------------------------------------------------------------------
+# Independent helpers (only Fraction/int arithmetic and stdlib Random)
+# ---------------------------------------------------------------------------
+
+def resp(group, x, z):
+    x, z = Q(x), Q(z)
+    if group == "P0":
+        return x * x
+    if group == "P1":
+        return x * x + x * z
+    q = TAIL[group]
+    return x * x + (2 if abs(z) > 1 - q else 0)
+
+
+def ev(y):
+    y = Q(y)
+    return (int(2 * y > 3), int(4 * y > 9))
+
+
+def make_plan(**kw):
+    d = dict(design="I", n=1, condition=None, w=None, m=None, basis="L",
+             source=None, target="simulation", unit="1", support_ok=True,
+             partition_ok=True, dependent=False, shared=False)
+    d.update(kw)
+    return r4.Plan(**d)
+
+
+def mkrow(key, group, x, z, y=None, pair=None):
+    x, z = Q(x), Q(z)
+    yy = resp(group, x, z) if y is None else Q(y)
+    return Row(key, group, x, z, yy, pair)
+
+
+def batch_for(p, rows, r=0, seed=None, failures=()):
+    return r4.Batch(p, tuple(rows), r, seed, tuple(failures), ())
+
+
+def summ(p, rows, **kw):
+    return r4.summarize(batch_for(p, rows, **kw))
+
+
+def item_ok(item, value, flags=(), unit="1", target="simulation"):
+    assert item.status == OK, (item.condition, item.metric, item.status, item.reason)
+    assert type(item.value) is type(value), (
+        item.condition, item.metric, type(item.value), type(value), item.value)
+    assert item.value == value, (item.condition, item.metric, item.value, value)
+    assert tuple(item.flags) == tuple(flags), (item.condition, item.metric, item.flags, flags)
+    assert item.unit == unit, (item.condition, item.metric, item.unit, unit)
+    assert item.target == target, (item.condition, item.metric, item.target, target)
+
+
+def item_issue(item, status, unit="1", reason=None, target="simulation"):
+    assert item.status == status, (item.condition, item.metric, item.status, item.reason, status)
+    assert item.value is None, (item.condition, item.metric, item.value)
+    assert tuple(item.flags) == (), (item.condition, item.metric, item.flags)
+    assert item.unit == unit, (item.condition, item.metric, item.unit, unit)
+    assert item.target == target, (item.condition, item.metric, item.target, target)
+    assert isinstance(item.reason, str) and item.reason, item
+    if reason is not None:
+        assert reason in item.reason, (item.condition, item.metric, item.reason, reason)
+
+
+def fields_of(p):
+    return ("Y",) if p.condition in ("P0", "P1") else ("Y", "J1", "J2")
+
+
+def scopes(p):
+    if p.design == "I":
+        return (p.condition,)
+    if p.design == "M":
+        return ("pop",)
+    if p.design in ("S", "C"):
+        return ("A", "B", "pop", "D")
+    if p.design in (None, "unknown", "nominal") and not p.condition:
+        return ("A", "B", "pop", "D")
+    return (p.condition or "pop",)
+
+
+def compare_keys(p):
+    keys = set()
+    for g in scopes(p):
+        for f in fields_of(p):
+            keys.add(f"{g}.{f}")
+            if f != "V":
+                keys.add(f"{g}.W.{f}")
+            if g != "D" and f in ("J1", "J2"):
+                keys.add(f"{g}.zero.{f}")
+            for name in ("continuous", "grid"):
+                for op in ("error", "square"):
+                    keys.add(f"{g}.{name}.{op}.{f}")
+        if g != "D":
+            keys.add(f"{g}.V")
+            for name in ("continuous", "grid"):
+                for op in ("error", "square"):
+                    keys.add(f"{g}.{name}.{op}.V")
+    return keys
+
+
+def _add_marginal_keys(keys, g, fields, descriptive):
+    for f in fields:
+        keys.add(f"{g}.desc.{f}")
+        if f != "Y":
+            keys.add(f"{g}.K.{f}")
+            keys.add(f"{g}.zero.{f}")
+        if descriptive:
+            continue
+        keys.add(f"{g}.{f}")
+        keys.add(f"{g}.V" if f == "Y" else f"{g}.s2.{f}")
+        keys.add(f"{g}.W.{f}")
+        if f == "Y":
+            keys.add(f"{g}.Y2")
+
+
+def summary_keys(p):
+    keys = {"batch.units"}
+    fields = fields_of(p)
+    if p.design == "I":
+        _add_marginal_keys(keys, p.condition, fields, False)
+    elif p.design == "M":
+        for g in ("A", "B"):
+            _add_marginal_keys(keys, g, fields, True)
+        _add_marginal_keys(keys, "pop", fields, False)
+    else:
+        for g in ("A", "B"):
+            _add_marginal_keys(keys, g, fields, False)
+        if p.design != "S":
+            keys.add("pair.n")
+        for f in fields:
+            keys.add(f"pop.desc.{f}")
+            if f != "Y":
+                keys.add(f"pop.K.{f}")
+                keys.add(f"pop.zero.{f}")
+            keys.update((f"D.{f}", f"pop.{f}", f"pair.cov.{f}",
+                         f"D.W.{f}", f"pop.W.{f}"))
+            if f == "Y":
+                keys.update(("D.correction", "pop.V", "pop.V_alt"))
+        if p.design not in ("S", "C"):
+            keys.add("pop.Y2")
+            keys.add("pop.s2.J1")
+            keys.add("pop.s2.J2")
+    return keys
+
+
+def mean_var(vals):
+    vals = [Q(v) for v in vals]
+    n = len(vals)
+    mean = sum(vals) / n
+    raw2 = sum(v * v for v in vals) / n
+    var = sum((v - mean) ** 2 for v in vals) / (n - 1) if n >= 2 else None
+    return Q(mean), (Q(var) if var is not None else None), Q(raw2)
+
+
+def f4_specs():
+    return [(Q(0), Q(0)), (Q(1, 2), Q(1)),
+            (Q(1), Q(49, 50)), (Q(1), Q(1))]
+
+
+def f4_rows(design):
+    specs = f4_specs()
+    rows = []
+    if design == "C":
+        for p in range(4):
+            x, z = specs[p]
+            rows.append(mkrow(2 * p, "A", x, z, pair=p))
+        for p in range(4):
+            x, z = specs[p]
+            rows.append(mkrow(2 * p + 1, "B", x, z, pair=p))
+    else:
+        key = 0
+        for p in range(4):
+            x, z = specs[p]
+            rows.append(mkrow(key, "A", x, z))
+            key += 1
+        for p in range(4):
+            x, z = specs[p]
+            rows.append(mkrow(key, "B", x, z))
+            key += 1
+    return rows
+
+
+def check_set(mapping, expected, label=""):
+    assert set(mapping) == set(expected), (label, set(mapping) ^ set(expected))
+
+
+# ---------------------------------------------------------------------------
+# A: I-P0 non-grid R=2 complete / failed / omitted / one contribution removed
+# ---------------------------------------------------------------------------
+
+def test_ver04_a_p0_repeat_r2_counts_details_and_statistics():
+    p = make_plan(design="I", n=2, condition="P0", basis="L")
+    rows0 = [mkrow(0, "P0", 0, 0), mkrow(1, "P0", 0, 1)]
+    rows1 = [mkrow(0, "P0", 1, 0), mkrow(1, "P0", 1, 1)]
+    c0 = r4.compare(summ(p, rows0, r=0))
+    c1 = r4.compare(summ(p, rows1, r=1))
+    assert c0.r == 0 and c1.r == 1 and c0.plan == c1.plan == p
+    assert type(c0["P0.Y"].value) is Q and c0["P0.Y"].value == 0
+    assert type(c1["P0.Y"].value) is Q and c1["P0.Y"].value == 1
+    metrics = {
+        "P0.Y", "P0.W.Y", "P0.V",
+        "P0.continuous.error.Y", "P0.continuous.square.Y",
+        "P0.continuous.error.V", "P0.continuous.square.V",
+        "P0.grid.error.Y", "P0.grid.square.Y",
+        "P0.grid.error.V", "P0.grid.square.V",
+    }
+    assert set(compare_keys(p)) == metrics
+
+    def check_rep_shape(rep, details, planned, done, failed, unexecuted):
+        assert type(rep) is r4.Repeats and rep.version == VERSION
+        assert rep.plan == p and rep.planned == planned
+        assert rep.completed == done and rep.failed == failed
+        assert rep.unexecuted == unexecuted
+        assert rep.details == dict(details)
+        for k, v in details.items():
+            assert rep.details[k] is v
+        check_set(rep.available, metrics, "available")
+        check_set(rep.items,
+                  {f"{k.split('.')[0]}.{op}.{k.split('.', 1)[1]}"
+                   for k in metrics for op in ("mean", "mcse2")}, "repeat items")
+
+    # complete R=2
+    rep = r4.repeat(p, {0: c0, 1: c1}, planned=2)
+    check_rep_shape(rep, {0: c0, 1: c1}, 2, 2, 0, 0)
+    assert rep.available == {
+        "P0.Y": 2, "P0.W.Y": 2, "P0.V": 2,
+        "P0.continuous.error.Y": 2, "P0.continuous.square.Y": 2,
+        "P0.continuous.error.V": 2, "P0.continuous.square.V": 2,
+        "P0.grid.error.Y": 0, "P0.grid.square.Y": 0,
+        "P0.grid.error.V": 0, "P0.grid.square.V": 0,
+    }
+    item_ok(rep.items["P0.mean.Y"], Q(1, 2))
+    item_ok(rep.items["P0.mcse2.Y"], Q(1, 4))
+    item_ok(rep.items["P0.mean.W.Y"], Q(0))
+    item_ok(rep.items["P0.mcse2.W.Y"], Q(0))
+    item_ok(rep.items["P0.mean.V"], Q(0))
+    item_ok(rep.items["P0.mcse2.V"], Q(0))
+    item_ok(rep.items["P0.mean.continuous.error.Y"], Q(1, 6))
+    item_ok(rep.items["P0.mcse2.continuous.error.Y"], Q(1, 4))
+    item_ok(rep.items["P0.mean.continuous.square.Y"], Q(5, 18))
+    item_ok(rep.items["P0.mcse2.continuous.square.Y"], Q(1, 36))
+    item_ok(rep.items["P0.mean.continuous.error.V"], -Q(4, 45))
+    item_ok(rep.items["P0.mcse2.continuous.error.V"], Q(0))
+    item_ok(rep.items["P0.mean.continuous.square.V"], Q(16, 2025))
+    item_ok(rep.items["P0.mcse2.continuous.square.V"], Q(0))
+    for key in ("P0.grid.error.Y", "P0.grid.square.Y",
+                "P0.grid.error.V", "P0.grid.square.V"):
+        g, metric = key.split(".", 1)
+        for op in ("mean", "mcse2"):
+            item_issue(rep.items[f"{g}.{op}.{metric}"], MISSING,
+                       reason="incomplete planned series")
+        assert rep.series[key][0].status == MISSING
+        assert "no grid" in rep.series[key][0].reason
+        assert rep.series[key][0].value is None and rep.series[key][0].flags == ()
+        assert rep.series[key][1].status == MISSING
+        assert "no grid" in rep.series[key][1].reason
+    assert set(rep.series["P0.Y"]) == {0, 1}
+    item_ok(rep.series["P0.Y"][0], Q(0))
+    item_ok(rep.series["P0.Y"][1], Q(1))
+
+    # failed batch 1, still R=2
+    details_f = {0: c0, 1: "boom-k"}
+    repf = r4.repeat(p, details_f, planned=2)
+    check_rep_shape(repf, details_f, 2, 1, 1, 0)
+    assert repf.available == {
+        "P0.Y": 1, "P0.W.Y": 1, "P0.V": 1,
+        "P0.continuous.error.Y": 1, "P0.continuous.square.Y": 1,
+        "P0.continuous.error.V": 1, "P0.continuous.square.V": 1,
+        "P0.grid.error.Y": 0, "P0.grid.square.Y": 0,
+        "P0.grid.error.V": 0, "P0.grid.square.V": 0,
+    }
+    for key in metrics:
+        g, metric = key.split(".", 1)
+        for op in ("mean", "mcse2"):
+            item_issue(repf.items[f"{g}.{op}.{metric}"], MISSING,
+                       reason="incomplete planned series")
+        assert set(repf.series[key]) == {0, 1}
+        if ".grid." in key:
+            assert repf.series[key][0].status == MISSING
+            assert "no grid" in repf.series[key][0].reason
+        else:
+            item_ok(repf.series[key][0], c0[key].value)
+        item_issue(repf.series[key][1], MISSING, reason="boom-k")
+        assert repf.series[key][1].reason.startswith("failed:")
+
+    # batch 1 omitted (unexecuted), still R=2
+    details_u = {0: c0}
+    repu = r4.repeat(p, details_u, planned=2)
+    check_rep_shape(repu, details_u, 2, 1, 0, 1)
+    assert repu.available == repf.available
+    for key in metrics:
+        g, metric = key.split(".", 1)
+        for op in ("mean", "mcse2"):
+            item_issue(repu.items[f"{g}.{op}.{metric}"], MISSING,
+                       reason="incomplete planned series")
+        assert set(repu.series[key]) == {0, 1}
+        item_issue(repu.series[key][1], MISSING, reason="unexecuted")
+        if ".grid." not in key:
+            item_ok(repu.series[key][0], c0[key].value)
+
+    # only batch 0's P0.Y contribution removed, batch 1 kept
+    cm = r4.compare(summ(p, rows0, r=0))
+    del cm["P0.Y"]
+    assert "P0.Y" not in cm and "P0.W.Y" in cm and "P0.Y" in c0
+    details_m = {0: cm, 1: c1}
+    repm = r4.repeat(p, details_m, planned=2)
+    check_rep_shape(repm, details_m, 2, 2, 0, 0)
+    assert repm.available == {
+        "P0.Y": 1, "P0.W.Y": 2, "P0.V": 2,
+        "P0.continuous.error.Y": 2, "P0.continuous.square.Y": 2,
+        "P0.continuous.error.V": 2, "P0.continuous.square.V": 2,
+        "P0.grid.error.Y": 0, "P0.grid.square.Y": 0,
+        "P0.grid.error.V": 0, "P0.grid.square.V": 0,
+    }
+    item_issue(repm.series["P0.Y"][0], MISSING, reason="field absent")
+    item_ok(repm.series["P0.Y"][1], Q(1))
+    for op in ("mean", "mcse2"):
+        item_issue(repm.items[f"P0.{op}.Y"], MISSING, reason="incomplete planned series")
+        item_ok(repm.items[f"P0.{op}.W.Y"], Q(0))
+        item_ok(repm.items[f"P0.{op}.V"], Q(0))
+    item_ok(repm.items["P0.mean.continuous.error.Y"], Q(1, 6))
+    item_ok(repm.items["P0.mcse2.continuous.error.Y"], Q(1, 4))
+
+
+# ---------------------------------------------------------------------------
+# B: C/F4 mixed-unit pair assigned to two target plans; same-unit controls
+# ---------------------------------------------------------------------------
+
+def test_ver04_b_cross_plan_unit_mixed_and_controls():
+    p1 = make_plan(design="C", n=8, w=Q(1, 2), basis="L", source="src")
+    pkg = replace(p1, unit="kg")
+    rows = tuple(f4_rows("C"))
+    rows_copy = tuple(Row(r.key, r.group, r.x, r.z, r.y, r.pair) for r in rows)
+    assert p1.unit == "1" and pkg.unit == "kg" and p1 != pkg
+
+    s0 = r4.summarize(r4.Batch(p1, rows, 0, None, (), ()))
+    s1 = r4.summarize(r4.Batch(pkg, rows, 1, None, (), ()))
+    c0, c1 = r4.compare(s0), r4.compare(s1)
+    assert rows == rows_copy  # shared row facts unchanged by either summary
+    assert set(s0.items) == summary_keys(p1)
+    assert set(s1.items) == summary_keys(pkg)
+    assert c0.plan == p1 and c1.plan == pkg and c0.r == 0 and c1.r == 1
+    assert p1.unit == "1" and pkg.unit == "kg" and p1 != pkg
+
+    # unit 1 contribution: full valid, ground values of F4 C
+    for key in compare_keys(p1):
+        if ".grid." in key:
+            item_issue(c0[key], MISSING, reason="no grid")
+        else:
+            assert c0[key].status == OK, (key, c0[key])
+            assert type(c0[key].value) in (int, Q)
+            assert c0[key].unit == "1" and c0[key].target == "simulation"
+            assert c0[key].flags == ()
+    item_ok(s0["A.Y"], Q(25, 16))
+    item_ok(s0["B.Y"], Q(33, 16))
+    item_ok(s0["pair.cov.Y"], Q(89, 64))
+    item_ok(s0["D.Y"], Q(1, 2))
+    item_ok(s0["D.W.Y"], Q(1, 4))
+    item_ok(s0["pop.desc.Y"], Q(29, 16), flags=(DESC,))
+    item_ok(s0["pop.Y"], Q(29, 16))
+    item_ok(s0["A.K.J1"], 2, flags=())
+    item_ok(s0["B.K.J2"], 2, flags=())
+    item_ok(c0["A.continuous.error.Y"], Q(25, 16) - Q(53, 150))
+
+    # kg contribution: local Y descriptions only; all inference conflicts
+    for g, yv in (("A", Q(25, 16)), ("B", Q(33, 16))):
+        item_ok(s1[f"{g}.desc.Y"], yv, flags=(DESC,), unit="kg")
+        for f in ("J1", "J2"):
+            item_issue(s1[f"{g}.desc.{f}"], CONFLICT, reason="unit mismatch")
+            item_issue(s1[f"{g}.K.{f}"], CONFLICT, reason="unit mismatch")
+            item_issue(s1[f"{g}.zero.{f}"], CONFLICT, reason="unit mismatch")
+        for k in (f"{g}.Y", f"{g}.V", f"{g}.W.Y", f"{g}.Y2",
+                  f"{g}.J1", f"{g}.J2", f"{g}.s2.J1", f"{g}.s2.J2",
+                  f"{g}.W.J1", f"{g}.W.J2"):
+            item_issue(s1[k], CONFLICT, reason="unit mismatch")
+    item_issue(s1["pop.desc.Y"], CONFLICT, unit="kg", reason="unit mismatch")
+    for k in ("pop.Y", "pop.V", "pop.W.Y", "D.Y", "D.J1", "pair.cov.Y",
+              "pair.n", "batch.units", "pop.J1", "pop.zero.J1"):
+        item_issue(s1[k], CONFLICT, reason="unit mismatch")
+    for key in compare_keys(pkg):
+        item_issue(c1[key], CONFLICT, reason="unit mismatch")
+
+    # same pair of details supplied to each target plan: rejected, no statistic
+    with pytest.raises(ValueError):
+        r4.repeat(p1, {0: c0, 1: c1}, planned=2)
+    with pytest.raises(ValueError):
+        r4.repeat(pkg, {0: c0, 1: c1}, planned=2)
+
+    # same-plan unit-1 control: two batches, statistics formed
+    c0u = r4.compare(r4.summarize(r4.Batch(p1, rows, 0, None, (), ())))
+    c1u = r4.compare(r4.summarize(r4.Batch(p1, rows, 1, None, (), ())))
+    rep1 = r4.repeat(p1, {0: c0u, 1: c1u}, planned=2)
+    assert type(rep1) is r4.Repeats and rep1.version == VERSION
+    assert rep1.completed == 2 and rep1.failed == 0 and rep1.unexecuted == 0
+    assert rep1.details[0] is c0u and rep1.details[1] is c1u
+    for key in compare_keys(p1):
+        g, metric = key.split(".", 1)
+        if ".grid." in key:
+            assert rep1.available[key] == 0
+            for i in (0, 1):
+                item_issue(rep1.series[key][i], MISSING, reason="no grid")
+            for op in ("mean", "mcse2"):
+                item_issue(rep1.items[f"{g}.{op}.{metric}"], MISSING,
+                           reason="incomplete planned series")
+        else:
+            assert rep1.available[key] == 2
+            item_ok(rep1.series[key][0], c0u[key].value)
+            item_ok(rep1.series[key][1], c1u[key].value)
+            item_ok(rep1.items[f"{g}.mean.{metric}"], c0u[key].value)
+            item_ok(rep1.items[f"{g}.mcse2.{metric}"], Q(0))
+    item_ok(rep1.items["A.mean.Y"], Q(25, 16))
+    item_ok(rep1.items["D.mean.Y"], Q(1, 2))
+    item_ok(rep1.items["pop.mean.Y"], Q(29, 16))
+
+    # same-plan kg control: validation succeeds, conflict series, no statistic
+    c0k = r4.compare(r4.summarize(r4.Batch(pkg, rows, 0, None, (), ())))
+    c1k = r4.compare(r4.summarize(r4.Batch(pkg, rows, 1, None, (), ())))
+    repk = r4.repeat(pkg, {0: c0k, 1: c1k}, planned=2)
+    assert repk.completed == 2 and repk.failed == 0 and repk.unexecuted == 0
+    for key in compare_keys(pkg):
+        g, metric = key.split(".", 1)
+        assert repk.available[key] == 0
+        for i in (0, 1):
+            item_issue(repk.series[key][i], CONFLICT, reason="unit mismatch")
+        for op in ("mean", "mcse2"):
+            item_issue(repk.items[f"{g}.{op}.{metric}"], MISSING,
+                       reason="incomplete planned series")
+
+
+# ---------------------------------------------------------------------------
+# C: r4 duplicate pair member, both orders, stacked anomalies, controls, R=2
+# ---------------------------------------------------------------------------
+
+def _dup_rows(which, reverse=False):
+    rows = []
+    for x in f4_rows("C"):
+        if x.group == which and x.pair == 3:
+            x = Row(x.key, x.group, x.x, x.z, x.y, 2)
+        rows.append(x)
+    return list(reversed(rows)) if reverse else rows
+
+
+F4_Y = {"A": Q(25, 16), "B": Q(33, 16)}
+F4_J1 = {"A": Q(1, 2), "B": Q(3, 4)}
+F4_J2 = {"A": Q(1, 4), "B": Q(1, 2)}
+F4_K1 = {"A": 2, "B": 3}
+F4_K2 = {"A": 1, "B": 2}
+
+
+def _check_r4_summary_plain(s, plan, dup_group, *, expect_reason="duplicate pair member"):
+    other = "A" if dup_group == "B" else "B"
+    assert set(s.items) == summary_keys(plan)
+    for key, item in s.items.items():
+        if key.startswith(dup_group + "."):
+            item_issue(item, INVALID, unit=plan.unit if key.endswith(".desc.Y") else "1",
+                       reason=expect_reason)
+        elif key.startswith(other + "."):
+            suf = key.split(".", 1)[1]
+            if suf == "desc.Y":
+                item_ok(item, F4_Y[other], flags=(DESC,), unit="1")
+            elif suf == "desc.J1":
+                item_ok(item, F4_J1[other], flags=(DESC,), unit="1")
+            elif suf == "desc.J2":
+                item_ok(item, F4_J2[other], flags=(DESC,), unit="1")
+            elif suf == "K.J1":
+                item_ok(item, F4_K1[other], flags=(DESC,), unit="1")
+            elif suf == "K.J2":
+                item_ok(item, F4_K2[other], flags=(DESC,), unit="1")
+            else:
+                item_issue(item, INVALID, reason=expect_reason)
+        else:
+            item_issue(item, INVALID, unit=plan.unit if key.endswith(".desc.Y") else "1",
+                       reason=expect_reason)
+
+
+def test_ver04_c_r4_duplicate_orders_stacks_controls_and_r2():
+    p = make_plan(design="C", n=8, w=Q(1, 2), basis="L", source="src")
+    full = f4_rows("C")
+    for dup_group in ("A", "B"):
+        other = "A" if dup_group == "B" else "B"
+        first_items = None
+        for rev in (False, True):
+            rows = _dup_rows(dup_group, rev)
+            s = r4.summarize(batch_for(p, rows))
+            _check_r4_summary_plain(s, p, dup_group)
+            assert s.metadata["counts"] == {"A": 4, "B": 4}
+            assert s.pairs is None and s.r == 0
+            c = r4.compare(s)
+            assert set(c) == compare_keys(p)
+            for key in compare_keys(p):
+                item_issue(c[key], INVALID, reason="duplicate pair member")
+            if first_items is None:
+                first_items = dict(s.items)
+            else:
+                assert s.items == first_items
+
+            # stacked: kg
+            pkg = replace(p, unit="kg")
+            s = r4.summarize(batch_for(pkg, rows))
+            assert set(s.items) == summary_keys(pkg)
+            for key, item in s.items.items():
+                if key.startswith(dup_group + "."):
+                    item_issue(item, INVALID,
+                               unit="kg" if key.endswith(".desc.Y") else "1",
+                               reason="duplicate pair member")
+                elif key.startswith(other + "."):
+                    suf = key.split(".", 1)[1]
+                    if suf == "desc.Y":
+                        item_ok(item, F4_Y[other], flags=(DESC,), unit="kg")
+                    elif suf in ("desc.J1", "desc.J2", "K.J1", "K.J2"):
+                        item_issue(item, CONFLICT, reason="unit mismatch")
+                    elif suf.startswith("zero."):
+                        item_issue(item, INVALID, reason="duplicate pair member")
+                    else:
+                        item_issue(item, INVALID, reason="duplicate pair member")
+                else:
+                    item_issue(item, INVALID,
+                               unit="kg" if key.endswith(".desc.Y") else "1",
+                               reason="duplicate pair member")
+            c = r4.compare(s)
+            for key in compare_keys(pkg):
+                item_issue(c[key], INVALID, reason="duplicate pair member")
+
+            # stacked: support unknown
+            psn = replace(p, support_ok=None)
+            s = r4.summarize(batch_for(psn, rows))
+            assert set(s.items) == summary_keys(psn)
+            for key, item in s.items.items():
+                if key.startswith(dup_group + "."):
+                    item_issue(item, INVALID, reason="duplicate pair member")
+                elif key.startswith(other + "."):
+                    suf = key.split(".", 1)[1]
+                    if suf in ("desc.Y", "desc.J1", "desc.J2", "K.J1", "K.J2"):
+                        item_issue(item, MISSING, reason="support unknown")
+                    else:
+                        item_issue(item, INVALID, reason="duplicate pair member")
+                else:
+                    item_issue(item, INVALID, reason="duplicate pair member")
+            c = r4.compare(s)
+            for key in compare_keys(psn):
+                item_issue(c[key], INVALID, reason="duplicate pair member")
+
+            # stacked: unreplicated group's original last-row Y changed to 0
+            changed = []
+            for x in rows:
+                if x.group == other and x.pair == 3:
+                    assert x.x == 1 and x.z == 1 and resp(other, x.x, x.z) == 3
+                    changed.append(Row(x.key, x.group, x.x, x.z, Q(0), x.pair))
+                else:
+                    changed.append(x)
+            s = r4.summarize(batch_for(p, changed))
+            assert set(s.items) == summary_keys(p)
+            for key, item in s.items.items():
+                if key.startswith(dup_group + "."):
+                    item_issue(item, INVALID, reason="duplicate pair member")
+                elif key.startswith(other + "."):
+                    suf = key.split(".", 1)[1]
+                    if suf in ("desc.Y", "desc.J1", "desc.J2"):
+                        item_issue(item, INVALID, reason="coordinate, grid or deterministic response")
+                    elif suf in ("K.J1", "K.J2"):
+                        item_issue(item, INVALID, reason="coordinate, grid or deterministic response")
+                    else:
+                        item_issue(item, INVALID, reason="duplicate pair member")
+                else:
+                    item_issue(item, INVALID, reason="duplicate pair member")
+            c = r4.compare(s)
+            for key in compare_keys(p):
+                item_issue(c[key], INVALID, reason="duplicate pair member")
+
+    # four original controls
+    # 1 complete
+    sc = r4.summarize(batch_for(p, full))
+    assert set(sc.items) == summary_keys(p)
+    item_ok(sc["A.Y"], Q(25, 16))
+    item_ok(sc["B.Y"], Q(33, 16))
+    item_ok(sc["pair.n"], 4)
+    item_ok(sc["pair.cov.Y"], Q(89, 64))
+    assert len(sc.pairs) == 4
+    cc = r4.compare(sc)
+    assert set(cc) == compare_keys(p)
+    for key in compare_keys(p):
+        if ".grid." in key:
+            item_issue(cc[key], MISSING, reason="no grid")
+        else:
+            assert cc[key].status == OK, (key, cc[key])
+
+    # 2 only last B key lost
+    lost = [Row(x.key, x.group, x.x, x.z, x.y,
+                None if (x.group == "B" and x.pair == 3) else x.pair)
+            for x in full]
+    sl = r4.summarize(batch_for(p, lost))
+    assert set(sl.items) == summary_keys(p)
+    item_ok(sl["A.Y"], Q(25, 16))
+    item_ok(sl["B.Y"], Q(33, 16))
+    item_ok(sl["D.Y"], Q(1, 2))
+    item_ok(sl["pop.Y"], Q(29, 16))
+    item_ok(sl["pop.desc.Y"], Q(29, 16), flags=(DESC,))
+    for k in ("pair.n", "pair.cov.Y", "D.W.Y", "pop.W.Y",
+              "D.correction", "pop.V", "pop.V_alt", "batch.units"):
+        item_issue(sl[k], MISSING, reason="lost pair key")
+    assert sl.pairs is None
+    for field in ("J1", "J2"):
+        item_ok(sl[f"A.K.{field}"], F4_K1["A"] if field == "J1" else F4_K2["A"],
+                flags=())
+        item_ok(sl[f"B.K.{field}"], F4_K1["B"] if field == "J1" else F4_K2["B"],
+                flags=())
+        item_ok(sl[f"pop.K.{field}"], 5 if field == "J1" else 3, flags=())
+        for g in ("A", "B", "pop"):
+            item_ok(sl[f"{g}.zero.{field}"], 0, flags=())
+    cl = r4.compare(sl)
+    assert set(cl) == compare_keys(p)
+    for key in ("A.Y", "B.Y", "D.Y", "pop.Y"):
+        assert cl[key].status == OK
+    for key in ("D.W.Y", "pop.W.Y", "pop.V"):
+        item_issue(cl[key], MISSING, reason="lost pair key")
+    for field in ("J1", "J2"):
+        item_issue(cl[f"pop.zero.{field}"], MISSING, reason="lost pair key")
+        item_ok(cl[f"A.zero.{field}"], 0, flags=())
+        item_ok(cl[f"B.zero.{field}"], 0, flags=())
+
+    # 3 same pair key but coordinates differ (A pair 2 changed to (1,1))
+    changed = []
+    for x in full:
+        if x.group == "A" and x.pair == 2:
+            changed.append(mkrow(x.key, "A", 1, 1, pair=2))
+        else:
+            changed.append(x)
+    scf = r4.summarize(batch_for(p, changed))
+    assert set(scf.items) == summary_keys(p)
+    # A rows now [0, 9/4, 3, 3]; B unchanged [0, 9/4, 3, 3]
+    for g in ("A", "B"):
+        item_ok(scf[f"{g}.desc.Y"], Q(33, 16), flags=(DESC,))
+        item_ok(scf[f"{g}.desc.J1"], Q(3, 4), flags=(DESC,))
+        item_ok(scf[f"{g}.desc.J2"], Q(1, 2), flags=(DESC,))
+        item_ok(scf[f"{g}.K.J1"], 3, flags=(DESC,))
+        item_ok(scf[f"{g}.K.J2"], 2, flags=(DESC,))
+        item_issue(scf[f"{g}.Y"], CONFLICT, reason="pair coordinates differ")
+        item_issue(scf[f"{g}.V"], CONFLICT, reason="pair coordinates differ")
+        for field in ("J1", "J2"):
+            item_issue(scf[f"{g}.zero.{field}"], CONFLICT,
+                       reason="pair coordinates differ")
+    for k in ("D.Y", "pop.Y", "pair.cov.Y", "pair.n", "D.W.Y",
+              "pop.W.Y", "pop.V", "pop.V_alt", "D.correction", "batch.units"):
+        item_issue(scf[k], CONFLICT, reason="pair coordinates differ")
+    assert scf.pairs is None
+    ccf = r4.compare(scf)
+    for key in compare_keys(p):
+        assert ccf[key].status == CONFLICT, (key, ccf[key])
+        assert ccf[key].value is None
+        if ".grid." not in key:
+            assert "pair coordinates differ" in ccf[key].reason
+
+    # 4 duplicate implementation row key
+    bad = list(full)
+    xb = bad[-1]
+    bad[-1] = Row(bad[0].key, xb.group, xb.x, xb.z, xb.y, xb.pair)
+    sb = r4.summarize(batch_for(p, bad))
+    assert set(sb.items) == summary_keys(p)
+    for key, item in sb.items.items():
+        item_issue(item, INVALID, reason="invalid or duplicate key")
+    cb = r4.compare(sb)
+    assert set(cb) == compare_keys(p)
+    for key in compare_keys(p):
+        item_issue(cb[key], INVALID, reason="invalid or duplicate key")
+
+    # basic duplicate examples each with complete F4 as R=2
+    for dup_group in ("A", "B"):
+        cbad = r4.compare(r4.summarize(batch_for(p, _dup_rows(dup_group), r=0)))
+        cgood = r4.compare(r4.summarize(batch_for(p, full, r=1)))
+        rep = r4.repeat(p, {0: cbad, 1: cgood}, planned=2)
+        assert rep.completed == 2 and rep.failed == 0 and rep.unexecuted == 0
+        for key in compare_keys(p):
+            g, metric = key.split(".", 1)
+            if ".grid." in key:
+                assert rep.available[key] == 0
+                item_issue(rep.series[key][0], INVALID, reason="duplicate pair member")
+                item_issue(rep.series[key][1], MISSING, reason="no grid")
+            else:
+                assert rep.available[key] == 1
+                item_issue(rep.series[key][0], INVALID, reason="duplicate pair member")
+                assert rep.series[key][1].status == OK
+            for op in ("mean", "mcse2"):
+                item_issue(rep.items[f"{g}.{op}.{metric}"], MISSING,
+                           reason="incomplete planned series")
+
+
+# ---------------------------------------------------------------------------
+# D: 7e unit/support (normal, kg, support false, two unknowns) + double R=2
+# ---------------------------------------------------------------------------
+
+def _e_bases():
+    pm = make_plan(design="M", n=2, w=Q(1, 2), basis="L", source="src")
+    rows_m = [mkrow(0, "A", 0, 0), mkrow(1, "B", 1, 1)]
+    ps = make_plan(design="S", n=8, w=Q(1, 2), basis="L", source="src")
+    pc = make_plan(design="C", n=8, w=Q(1, 2), basis="L", source="src")
+    pp = make_plan(design="I", n=3, condition="P0", basis="L")
+    rows_p = [mkrow(0, "P0", 0, 0), mkrow(1, "P0", Q(1, 2), 0),
+              mkrow(2, "P0", 1, 0)]
+    return {
+        "M": (pm, rows_m),
+        "S": (ps, f4_rows("S")),
+        "C": (pc, f4_rows("C")),
+        "P0": (pp, rows_p),
+    }
+
+
+def test_ver04_d_e_unit_support_unknown_single_known_double_r2():
+    bases = _e_bases()
+    for name, (basep, rows) in bases.items():
+        # normal single-batch contribution
+        pn = basep
+        sn = summ(pn, rows)
+        assert set(sn.items) == summary_keys(pn)
+        cn = r4.compare(sn)
+        assert set(cn) == compare_keys(pn)
+        for key in compare_keys(pn):
+            if ".grid." in key:
+                item_issue(cn[key], MISSING, reason="no grid")
+            else:
+                assert cn[key].status == OK, (name, key, cn[key])
+
+        # kg single batch
+        pkg = replace(basep, unit="kg")
+        skg = summ(pkg, rows)
+        assert set(skg.items) == summary_keys(pkg)
+        if name == "P0":
+            item_ok(skg["P0.desc.Y"], Q(5, 12), flags=(DESC,), unit="kg")
+            for key in ("P0.Y", "P0.V", "P0.W.Y", "P0.Y2", "batch.units"):
+                item_issue(skg[key], CONFLICT, reason="unit mismatch")
+        elif name == "M":
+            for g, yv in (("A", Q(0)), ("B", Q(3))):
+                item_ok(skg[f"{g}.desc.Y"], yv, flags=(DESC,), unit="kg")
+                for f in ("J1", "J2"):
+                    item_issue(skg[f"{g}.desc.{f}"], CONFLICT, reason="unit mismatch")
+                    item_issue(skg[f"{g}.K.{f}"], CONFLICT, reason="unit mismatch")
+                    item_issue(skg[f"{g}.zero.{f}"], OUT, reason="not a conditional design")
+                for k in (f"{g}.Y", f"{g}.V", f"{g}.W.Y", f"{g}.Y2"):
+                    assert k not in skg.items
+            item_issue(skg["pop.desc.Y"], CONFLICT, unit="kg", reason="unit mismatch")
+            for k in ("pop.Y", "pop.V", "pop.W.Y", "pop.J1", "pop.J2",
+                      "pop.K.J1", "pop.K.J2", "pop.zero.J1", "pop.zero.J2",
+                      "batch.units"):
+                item_issue(skg[k], CONFLICT, reason="unit mismatch")
+            for key, item in skg.items.items():
+                if key.split(".")[0] in ("A", "B") and key.endswith(".desc.Y"):
+                    continue
+                if key.split(".")[0] in ("A", "B") and ".zero." in key:
+                    item_issue(item, OUT, reason="not a conditional design")
+                else:
+                    item_issue(item, CONFLICT,
+                               unit=("kg" if key.endswith(".desc.Y") else "1"),
+                               reason="unit mismatch")
+        else:
+            for g, yv in (("A", Q(25, 16)), ("B", Q(33, 16))):
+                item_ok(skg[f"{g}.desc.Y"], yv, flags=(DESC,), unit="kg")
+                for f in ("J1", "J2"):
+                    item_issue(skg[f"{g}.desc.{f}"], CONFLICT, reason="unit mismatch")
+                    item_issue(skg[f"{g}.K.{f}"], CONFLICT, reason="unit mismatch")
+                    item_issue(skg[f"{g}.zero.{f}"], CONFLICT, reason="unit mismatch")
+                for k in (f"{g}.Y", f"{g}.V", f"{g}.W.Y", f"{g}.Y2",
+                          f"{g}.J1", f"{g}.J2", f"{g}.s2.J1", f"{g}.s2.J2",
+                          f"{g}.W.J1", f"{g}.W.J2"):
+                    item_issue(skg[k], CONFLICT, reason="unit mismatch")
+            item_issue(skg["pop.desc.Y"], CONFLICT, unit="kg", reason="unit mismatch")
+            for k in ("pop.Y", "pop.V", "pop.W.Y", "D.Y", "D.J1",
+                      "pair.cov.Y", "D.correction", "batch.units"):
+                item_issue(skg[k], CONFLICT, reason="unit mismatch")
+            if name == "C":
+                item_issue(skg["pair.n"], CONFLICT, reason="unit mismatch")
+            else:
+                assert "pair.n" not in skg.items
+            for key, item in skg.items.items():
+                if key.split(".")[0] in ("A", "B") and key.endswith(".desc.Y"):
+                    continue
+                item_issue(item, CONFLICT,
+                           unit=("kg" if key.endswith(".desc.Y") else "1"),
+                           reason="unit mismatch")
+        ckg = r4.compare(skg)
+        assert set(ckg) == compare_keys(pkg)
+        for key in compare_keys(pkg):
+            item_issue(ckg[key], CONFLICT, reason="unit mismatch")
+
+        # support false single batch
+        psf = replace(basep, support_ok=False)
+        ssf = summ(psf, rows)
+        assert set(ssf.items) == summary_keys(psf)
+        for key, item in ssf.items.items():
+            st = OUT if (name == "M" and key.startswith(("A.", "B."))
+                         and ".zero." in key) else CONFLICT
+            item_issue(item, st,
+                       reason=("not a conditional design" if st == OUT
+                               else "support incompatible"))
+        csf = r4.compare(ssf)
+        for key in compare_keys(psf):
+            item_issue(csf[key], CONFLICT, reason="support incompatible")
+
+        # two unknown classes: unit=None and support_ok=None, single contribution
+        for change, reason in (({"unit": None}, "unit unknown"),
+                               ({"support_ok": None}, "support unknown")):
+            pu = replace(basep, **change)
+            su = summ(pu, rows)
+            assert set(su.items) == summary_keys(pu)
+            desc_unit = pu.unit if pu.unit is not None else None
+            for key, item in su.items.items():
+                st = MISSING
+                rsn = reason
+                if (name == "M" and key.startswith(("A.", "B."))
+                        and ".zero." in key):
+                    st = OUT
+                    rsn = "not a conditional design"
+                item_issue(item, st,
+                           unit=(desc_unit if key.endswith(".desc.Y") else "1"),
+                           reason=rsn)
+            cu = r4.compare(su)
+            assert set(cu) == compare_keys(pu)
+            for key in compare_keys(pu):
+                item_issue(cu[key], MISSING, reason=reason)
+
+        # known conflicts double-batch R=2: kg, support false, both
+        for conflict, reason in (("kg", "unit mismatch"),
+                                 ("support_false", "support incompatible"),
+                                 ("both", "unit mismatch")):
+            if conflict == "kg":
+                pc = replace(basep, unit="kg")
+            elif conflict == "support_false":
+                pc = replace(basep, support_ok=False)
+            else:
+                pc = replace(basep, unit="kg", support_ok=False)
+            c0 = r4.compare(summ(pc, rows, r=0))
+            c1 = r4.compare(summ(pc, rows, r=1))
+            rep = r4.repeat(pc, {0: c0, 1: c1}, planned=2)
+            assert rep.completed == 2 and rep.failed == 0 and rep.unexecuted == 0
+            for key in compare_keys(pc):
+                g, metric = key.split(".", 1)
+                assert rep.available[key] == 0
+                for i in (0, 1):
+                    item_issue(rep.series[key][i], CONFLICT, reason=reason)
+                for op in ("mean", "mcse2"):
+                    item_issue(rep.items[f"{g}.{op}.{metric}"], MISSING,
+                               reason="incomplete planned series")
+
+        # original normal double R=2 forms statistics with zero spread
+        c0n = r4.compare(summ(basep, rows, r=0))
+        c1n = r4.compare(summ(basep, rows, r=1))
+        repn = r4.repeat(basep, {0: c0n, 1: c1n}, planned=2)
+        assert repn.completed == 2 and repn.failed == 0 and repn.unexecuted == 0
+        for key in compare_keys(basep):
+            g, metric = key.split(".", 1)
+            if ".grid." in key:
+                assert repn.available[key] == 0
+            else:
+                assert repn.available[key] == 2
+                item_ok(repn.items[f"{g}.mcse2.{metric}"], Q(0))
+                assert repn.series[key][0].value == repn.series[key][1].value
+
+
+# ---------------------------------------------------------------------------
+# E: 7a deletions at F4 and plan 50; 7c no-weight / lost key; c/d/f combos
+# ---------------------------------------------------------------------------
+
+def _plan50_rows(design):
+    rows = []
+    if design == "S":
+        for k in range(50):
+            rows.append(mkrow(k, "A", 0, 0))
+        for k in range(50):
+            rows.append(mkrow(50 + k, "B", 0, 0))
+    else:
+        for k in range(50):
+            rows.append(mkrow(2 * k, "A", 0, 0, pair=k))
+            rows.append(mkrow(2 * k + 1, "B", 0, 0, pair=k))
+    return rows
+
+
+def _check_plan50_complete(s, p, design):
+    assert set(s.items) == summary_keys(p)
+    for g in ("A", "B"):
+        item_ok(s[f"{g}.Y"], Q(0))
+        item_ok(s[f"{g}.V"], Q(0))
+        item_ok(s[f"{g}.W.Y"], Q(0))
+        item_ok(s[f"{g}.desc.Y"], Q(0), flags=(DESC,))
+        for field in ("J1", "J2"):
+            item_ok(s[f"{g}.K.{field}"], 0, flags=("NO_HITS",))
+            item_ok(s[f"{g}.zero.{field}"], 1, flags=("NO_HITS",))
+            item_ok(s[f"pop.K.{field}"], 0, flags=("NO_HITS",))
+            item_ok(s[f"pop.zero.{field}"], 1, flags=("NO_HITS",))
+    item_ok(s["D.Y"], Q(0))
+    item_ok(s["pop.Y"], Q(0))
+    item_ok(s["pop.V"], Q(0))
+    item_ok(s["D.correction"], Q(0))
+    item_ok(s["batch.units"], 50 if design == "C" else 100)
+    if design == "C":
+        item_ok(s["pair.n"], 50)
+        item_ok(s["pair.cov.Y"], Q(0))
+    else:
+        assert "pair.n" not in s.items
+        item_ok(s["pair.cov.Y"], 0, flags=("DESIGN_ZERO",))
+    c = r4.compare(s)
+    assert set(c) == compare_keys(p)
+    for field in ("J1", "J2"):
+        for g in ("A", "B", "pop"):
+            item_ok(c[f"{g}.zero.{field}"], 1,
+                    flags=("NO_HITS", "SAMPLING_ZERO"))
+        item_ok(c[f"A.{field}"], Q(0))
+        item_ok(c[f"B.{field}"], Q(0))
+        item_ok(c[f"pop.{field}"], Q(0))
+
+
+def test_ver04_e_deletions_c_variants_and_repeats():
+    # ---- 7a F4 deletions and plan 50 missing B ----
+    for design in ("S", "C"):
+        p8 = make_plan(design=design, n=8, w=Q(1, 2), basis="L", source="src")
+        full8 = f4_rows(design)
+        max_b = max(x.key for x in full8 if x.group == "B")
+        miss_last = [x for x in full8 if not (x.group == "B" and x.key == max_b)]
+        miss_all = [x for x in full8 if x.group != "B"]
+        for label, miss_rows in (("last", miss_last), ("allb", miss_all)):
+            s_full = summ(p8, full8, r=1)
+            c_full = r4.compare(s_full)
+            assert set(s_full.items) == summary_keys(p8)
+            for g, yv, j1, j2 in (("A", Q(25, 16), 2, 1),
+                                  ("B", Q(33, 16), 3, 2)):
+                item_ok(s_full[f"{g}.Y"], yv)
+                item_ok(s_full[f"{g}.desc.Y"], yv, flags=(DESC,))
+                item_ok(s_full[f"{g}.K.J1"], j1,
+                        flags=("ALL_HITS",) if j1 == 4 else ())
+                item_ok(s_full[f"{g}.K.J2"], j2,
+                        flags=("ALL_HITS",) if j2 == 4 else ())
+            item_ok(s_full["pop.K.J1"], 5, flags=())
+            item_ok(s_full["pop.K.J2"], 3, flags=())
+            if design == "C":
+                item_ok(s_full["pair.n"], 4)
+            else:
+                assert "pair.n" not in s_full.items
+            s_m = summ(p8, miss_rows, r=0)
+            c_m = r4.compare(s_m)
+            assert set(s_m.items) == summary_keys(p8)
+            # A unaffected
+            item_ok(s_m["A.Y"], Q(25, 16))
+            item_ok(s_m["A.W.Y"], Q(113, 64) * Q(1, 4))
+            item_ok(s_m["A.K.J1"], 2, flags=())
+            item_ok(s_m["A.K.J2"], 1, flags=())
+            item_ok(s_m["A.zero.J1"], 0, flags=())
+            item_ok(s_m["A.zero.J2"], 0, flags=())
+            if label == "last":
+                ys = [resp("B", x.x, x.z) for x in miss_rows if x.group == "B"]
+                assert ys == [Q(0), Q(9, 4), Q(3)]
+                item_ok(s_m["B.desc.Y"], mean_var(ys)[0], flags=(DESC,))
+                item_ok(s_m["B.desc.J1"], Q(2, 3), flags=(DESC,))
+                item_ok(s_m["B.desc.J2"], Q(1, 3), flags=(DESC,))
+            else:
+                for f in ("Y", "J1", "J2"):
+                    item_issue(s_m[f"B.desc.{f}"], MISSING, reason="empty group")
+            for f in ("Y", "V", "W.Y", "J1", "J2", "K.J1", "K.J2",
+                      "zero.J1", "zero.J2", "s2.J1", "s2.J2", "W.J1", "W.J2"):
+                item_issue(s_m[f"B.{f}"], MISSING, reason="planned rows absent")
+            for key in ("D.Y", "D.J1", "D.J2", "pop.Y", "pop.J1", "pop.J2",
+                        "pop.K.J1", "pop.K.J2", "pop.zero.J1", "pop.zero.J2",
+                        "pair.cov.Y", "D.W.Y", "pop.W.Y", "D.correction",
+                        "pop.V", "pop.V_alt", "batch.units"):
+                item_issue(s_m[key], MISSING, reason="planned rows absent")
+            if design == "C":
+                item_issue(s_m["pair.n"], MISSING, reason="planned rows absent")
+            else:
+                assert "pair.n" not in s_m.items
+            # compare: A remains, B/D/pop unavailable
+            for key in compare_keys(p8):
+                if ".grid." in key:
+                    item_issue(c_m[key], MISSING)
+                elif key.startswith("A."):
+                    assert c_m[key].status == OK, (design, label, key, c_m[key])
+                else:
+                    assert c_m[key].status == MISSING, (design, label, key, c_m[key])
+            rep = r4.repeat(p8, {0: c_m, 1: c_full}, planned=2)
+            assert rep.completed == 2 and rep.failed == 0 and rep.unexecuted == 0
+            for key in compare_keys(p8):
+                g, metric = key.split(".", 1)
+                if ".grid." in key:
+                    assert rep.available[key] == 0
+                elif key.startswith("A."):
+                    assert rep.available[key] == 2
+                    item_ok(rep.items[f"{g}.mcse2.{metric}"], Q(0))
+                else:
+                    assert rep.available[key] == 1
+                    item_issue(rep.series[key][0], MISSING,
+                               reason=("empty group" if "desc" in key else "planned rows absent"))
+                    assert rep.series[key][1].status == OK
+                if rep.available[key] != 2:
+                    for op in ("mean", "mcse2"):
+                        item_issue(rep.items[f"{g}.{op}.{metric}"], MISSING,
+                                   reason="incomplete planned series")
+
+        # plan 50 all (0,0), full B and missing B (whole B and last row)
+        p100 = make_plan(design=design, n=100, w=Q(1, 2), basis="L", source="src")
+        full100 = _plan50_rows(design)
+        sf = summ(p100, full100, r=1)
+        _check_plan50_complete(sf, p100, design)
+        cf = r4.compare(sf)
+        missing_variants = [("allb", [x for x in full100 if x.group == "A"])]
+        max_b100 = max(x.key for x in full100 if x.group == "B")
+        missing_variants.append(("last", [x for x in full100
+                                          if not (x.group == "B" and x.key == max_b100)]))
+        for label, miss_rows in missing_variants:
+            sm = summ(p100, miss_rows, r=0)
+            cm = r4.compare(sm)
+            assert set(sm.items) == summary_keys(p100)
+            item_ok(sm["A.Y"], Q(0))
+            item_ok(sm["A.V"], Q(0))
+            item_ok(sm["A.W.Y"], Q(0))
+            for field in ("J1", "J2"):
+                item_ok(sm[f"A.K.{field}"], 0, flags=("NO_HITS",))
+                item_ok(sm[f"A.zero.{field}"], 1, flags=("NO_HITS",))
+            if label == "last":
+                ys = [Q(0) for x in miss_rows if x.group == "B"]
+                assert len(ys) == 49
+                for f in ("Y", "J1", "J2"):
+                    item_ok(sm[f"B.desc.{f}"], Q(0), flags=(DESC,))
+            else:
+                for f in ("Y", "J1", "J2"):
+                    item_issue(sm[f"B.desc.{f}"], MISSING, reason="empty group")
+            for f in ("Y", "V", "W.Y", "J1", "J2", "K.J1", "K.J2",
+                      "zero.J1", "zero.J2", "s2.J1", "s2.J2", "W.J1", "W.J2"):
+                item_issue(sm[f"B.{f}"], MISSING, reason="planned rows absent")
+            for key in ("D.Y", "pop.Y", "pop.V", "pop.zero.J1", "batch.units"):
+                item_issue(sm[key], MISSING, reason="planned rows absent")
+            if design == "C":
+                item_issue(sm["pair.n"], MISSING, reason="planned rows absent")
+            for key in compare_keys(p100):
+                if ".grid." in key:
+                    item_issue(cm[key], MISSING)
+                elif key.startswith("A."):
+                    assert cm[key].status == OK
+                else:
+                    assert cm[key].status == MISSING
+            for field in ("J1", "J2"):
+                item_ok(cm[f"A.zero.{field}"], 1,
+                        flags=("NO_HITS", "SAMPLING_ZERO"))
+            rep = r4.repeat(p100, {0: cm, 1: cf}, planned=2)
+            assert rep.completed == 2 and rep.failed == 0 and rep.unexecuted == 0
+            for key in compare_keys(p100):
+                g, metric = key.split(".", 1)
+                if ".grid." in key:
+                    assert rep.available[key] == 0
+                elif key.startswith("A."):
+                    assert rep.available[key] == 2
+                    item_ok(rep.items[f"{g}.mcse2.{metric}"], Q(0))
+                else:
+                    assert rep.available[key] == 1
+                    item_issue(rep.series[key][0], MISSING, reason="planned rows absent")
+                    assert rep.series[key][1].status == OK
+            item_ok(rep.items["A.mean.Y"], Q(0))
+            item_ok(rep.items["A.mcse2.Y"], Q(0))
+            item_ok(rep.items["A.mean.zero.J1"], Q(1))
+            item_ok(rep.items["A.mcse2.zero.J1"], Q(0))
+            item_issue(rep.items["B.mean.Y"], MISSING,
+                       reason="incomplete planned series")
+
+    # ---- 7c remove w / remove second-pair B key, plus c/d/f repeats ----
+    pc4 = make_plan(design="C", n=4, w=Q(1, 2), m=100, basis="L", source="src")
+    a = Q(1, 200)
+    high = 199 * a
+
+    def c_rows():
+        return [mkrow(0, "A", a, a, pair=0),
+                mkrow(1, "B", 3 * a, a, pair=0),
+                mkrow(2, "A", a, a, pair=1),
+                mkrow(3, "B", a, a, pair=1)]
+
+    # c original (coordinate conflict) and two missing-evidence variants
+    for variant in ("original", "no_w", "lost_b_key"):
+        pv = replace(pc4, w=None) if variant == "no_w" else pc4
+        rows = c_rows()
+        if variant == "lost_b_key":
+            rows = [Row(x.key, x.group, x.x, x.z, x.y,
+                        None if (x.group == "B" and x.pair == 1) else x.pair)
+                    for x in rows]
+        s = summ(pv, rows)
+        assert set(s.items) == summary_keys(pv)
+        item_ok(s["A.desc.Y"], a * a, flags=(DESC,))
+        item_ok(s["B.desc.Y"], 5 * a * a, flags=(DESC,))
+        item_ok(s["A.desc.J1"], Q(0), flags=(DESC,))
+        item_ok(s["B.desc.J2"], Q(0), flags=(DESC,))
+        for g in ("A", "B"):
+            for field in ("J1", "J2"):
+                item_ok(s[f"{g}.K.{field}"], 0,
+                        flags=("NO_HITS", DESC))
+                item_issue(s[f"{g}.zero.{field}"], CONFLICT,
+                           reason="pair coordinates differ")
+            for k in (f"{g}.Y", f"{g}.V", f"{g}.W.Y", f"{g}.J1",
+                      f"{g}.J2", f"{g}.s2.J1", f"{g}.s2.J2"):
+                item_issue(s[k], CONFLICT, reason="pair coordinates differ")
+        for key in ("D.Y", "pop.Y", "pop.V", "pair.cov.Y", "pair.n",
+                    "D.W.Y", "pop.W.Y", "D.correction", "batch.units"):
+            item_issue(s[key], CONFLICT, reason="pair coordinates differ")
+        c = r4.compare(s)
+        for key in compare_keys(pv):
+            item_issue(c[key], CONFLICT, reason="pair coordinates differ")
+
+    # f complete full-miss legal
+    f_rows = [mkrow(0, "A", a, a, pair=0), mkrow(1, "B", a, a, pair=0),
+              mkrow(2, "A", a, a, pair=1), mkrow(3, "B", a, a, pair=1)]
+    sf = summ(pc4, f_rows, r=1)
+    cf = r4.compare(sf)
+    assert set(sf.items) == summary_keys(pc4)
+    item_ok(sf["A.Y"], a * a)
+    item_ok(sf["B.Y"], a * a)
+    item_ok(sf["D.Y"], Q(0))
+    item_ok(sf["pop.Y"], a * a)
+    item_ok(sf["pair.n"], 2)
+    item_ok(sf["pair.cov.Y"], Q(0))
+    item_ok(sf["D.correction"], Q(0))
+    item_ok(sf["pop.V"], Q(0))
+    item_ok(sf["pop.V_alt"], Q(0))
+    for g in ("A", "B", "pop"):
+        for field in ("J1", "J2"):
+            item_ok(sf[f"{g}.K.{field}"], 0, flags=("NO_HITS",))
+            item_ok(sf[f"{g}.zero.{field}"], 1, flags=("NO_HITS",))
+            item_ok(cf[f"{g}.zero.{field}"], 1,
+                    flags=("NO_HITS", "SAMPLING_ZERO"))
+    for key in compare_keys(pc4):
+        assert cf[key].status == OK, (key, cf[key])
+
+    # c/d/f repeat combinations
+    cbad = r4.compare(summ(pc4, c_rows(), r=0))
+    rep = r4.repeat(pc4, {0: cbad, 1: cf}, planned=2)
+    assert rep.completed == 2 and rep.failed == 0 and rep.unexecuted == 0
+    for key in compare_keys(pc4):
+        g, metric = key.split(".", 1)
+        assert rep.available[key] == 1
+        item_issue(rep.series[key][0], CONFLICT, reason="pair coordinates differ")
+        assert rep.series[key][1].status == OK
+        for op in ("mean", "mcse2"):
+            item_issue(rep.items[f"{g}.{op}.{metric}"], MISSING,
+                       reason="incomplete planned series")
+    # double conflict
+    cbad1 = r4.compare(summ(pc4, c_rows(), r=1))
+    rep2 = r4.repeat(pc4, {0: cbad, 1: cbad1}, planned=2)
+    for key in compare_keys(pc4):
+        g, metric = key.split(".", 1)
+        assert rep2.available[key] == 0
+        item_issue(rep2.series[key][0], CONFLICT, reason="pair coordinates differ")
+        item_issue(rep2.series[key][1], CONFLICT, reason="pair coordinates differ")
+        for op in ("mean", "mcse2"):
+            item_issue(rep2.items[f"{g}.{op}.{metric}"], MISSING,
+                       reason="incomplete planned series")
+    # double legal full miss
+    cf0 = r4.compare(summ(pc4, f_rows, r=0))
+    cf1 = r4.compare(summ(pc4, f_rows, r=1))
+    rep3 = r4.repeat(pc4, {0: cf0, 1: cf1}, planned=2)
+    for key in compare_keys(pc4):
+        assert rep3.available[key] == 2
+    item_ok(rep3.items["A.mean.Y"], a * a)
+    item_ok(rep3.items["A.mcse2.Y"], Q(0))
+    item_ok(rep3.items["A.mean.zero.J1"], Q(1))
+    item_ok(rep3.items["A.mcse2.zero.J1"], Q(0))
+    item_ok(rep3.items["pop.mean.zero.J2"], Q(1))
+    item_ok(rep3.items["pop.mcse2.zero.J2"], Q(0))
+
+
+# ---------------------------------------------------------------------------
+# F: 7b/7f withdrawals, M all-A/deleted row, 7d all-hit + bad Y, other rejects
+# ---------------------------------------------------------------------------
+
+def test_ver04_f_anomalies_reasons_priority_and_repeats():
+    # 7b S/C F4 and 7f full-miss f: withdraw w/source; partition false/unknown
+    f4_cases = []
+    for design in ("S", "C"):
+        f4_cases.append((f"F4-{design}",
+                         make_plan(design=design, n=8, w=Q(1, 2),
+                                   basis="L", source="src"),
+                         f4_rows(design), False))
+    a = Q(1, 200)
+    high = 199 * a
+    f_rows = [mkrow(0, "A", a, a, pair=0), mkrow(1, "B", a, a, pair=0),
+              mkrow(2, "A", a, a, pair=1), mkrow(3, "B", a, a, pair=1)]
+    f4_cases.append(("f",
+                     make_plan(design="C", n=4, w=Q(1, 2), m=100,
+                               basis="L", source="src"),
+                     f_rows, True))
+    changes = [
+        ({"w": None}, MISSING, "weight absent"),
+        ({"source": None}, MISSING, "weight source absent"),
+        ({"partition_ok": False}, CONFLICT, "partition incompatible"),
+        ({"partition_ok": None}, MISSING, "partition unknown"),
+    ]
+    for label, basep, rows, is_f in f4_cases:
+        for change, pop_status, reason in changes:
+            p = replace(basep, **change)
+            s = summ(p, rows, r=0)
+            assert set(s.items) == summary_keys(p)
+            # groups and D/pair remain valid; pop weighted fields fail
+            for g in ("A", "B"):
+                for key in list(s.items):
+                    if key.startswith(g + ".") and key != f"{g}.desc.Y":
+                        assert s.items[key].status == OK, (label, reason, key, s.items[key])
+            item_ok(s["D.Y"], Q(1, 2) if label.startswith("F4") else Q(0))
+            item_ok(s["D.W.Y"],
+                    (Q(1, 4) if p.design == "C" else Q(121, 128)) if label.startswith("F4")
+                    else Q(0))
+            if label == "F4-S":
+                item_ok(s["D.correction"], Q(-89, 128),
+                        flags=("NEGATIVE_CORRECTION",))
+            else:
+                item_ok(s["D.correction"], Q(0))
+            if p.design == "C":
+                item_ok(s["pair.n"], 4 if label.startswith("F4") else 2)
+            item_ok(s["batch.units"],
+                    8 if label == "F4-S" else (4 if label == "F4-C" else 2))
+            for key in ("pop.Y", "pop.V", "pop.V_alt", "pop.W.Y",
+                        "pop.J1", "pop.J2", "pop.W.J1", "pop.W.J2"):
+                if key in s.items:
+                    item_issue(s[key], pop_status, reason=reason)
+            if "w" in change or "source" in change:
+                # pooled description depends on partition evidence, not w/source
+                for f, desc_val in (("Y", Q(29, 16) if label.startswith("F4") else a * a),
+                                    ("J1", Q(5, 8) if label.startswith("F4") else Q(0)),
+                                    ("J2", Q(3, 8) if label.startswith("F4") else Q(0))):
+                    item_ok(s[f"pop.desc.{f}"], desc_val, flags=(DESC,))
+            else:
+                for f in ("Y", "J1", "J2"):
+                    item_issue(s[f"pop.desc.{f}"], pop_status, reason=reason)
+            # pop counts and zero indicators are independent of weight/partition
+            for field in ("J1", "J2"):
+                hits = 5 if field == "J1" else 3
+                if is_f:
+                    hits = 0
+                item_ok(s[f"pop.K.{field}"], hits,
+                        flags=("NO_HITS",) if hits == 0 else ())
+                item_ok(s[f"pop.zero.{field}"], int(hits == 0),
+                        flags=("NO_HITS",) if hits == 0 else ())
+            c = r4.compare(s)
+            assert set(c) == compare_keys(p)
+            for key in compare_keys(p):
+                if key.startswith("pop."):
+                    if key.startswith("pop.zero."):
+                        field = key.rsplit(".", 1)[1]
+                        hits = 0 if is_f else (5 if field == "J1" else 3)
+                        flags = (("NO_HITS", "SAMPLING_ZERO")
+                                 if hits == 0 else ())
+                        item_ok(c[key], int(hits == 0), flags=flags)
+                    else:
+                        item_issue(c[key], pop_status, reason=reason)
+                elif ".grid." in key and p.m is None:
+                    item_issue(c[key], MISSING, reason="no grid")
+                else:
+                    assert c[key].status == OK, (label, reason, key, c[key])
+            # repeat two batches: reason remains in per-batch detail
+            c1 = r4.compare(summ(p, rows, r=1))
+            rep = r4.repeat(p, {0: c, 1: c1}, planned=2)
+            assert rep.completed == 2 and rep.failed == 0 and rep.unexecuted == 0
+            assert rep.available["pop.Y"] == 0
+            assert rep.available["A.Y"] == 2
+            assert rep.available["pop.zero.J1"] == 2
+            item_issue(rep.series["pop.Y"][0], pop_status, reason=reason)
+            item_issue(rep.series["pop.Y"][1], pop_status, reason=reason)
+            item_issue(rep.items["pop.mean.Y"], MISSING,
+                       reason="incomplete planned series")
+            item_issue(rep.items["pop.mcse2.Y"], MISSING,
+                       reason="incomplete planned series")
+            item_ok(rep.items["pop.mean.zero.J1"],
+                    Q(1) if is_f else Q(0))
+
+    # M all A (99/100 rows) and one deleted row
+    pm = make_plan(design="M", n=100, w=Q(9, 10), basis="L", source="src")
+    rows_a = [mkrow(k, "A", 0, 0) for k in range(100)]
+    sm = summ(pm, rows_a, r=1)
+    assert set(sm.items) == summary_keys(pm)
+    item_ok(sm["A.desc.Y"], Q(0), flags=(DESC,))
+    for f in ("Y", "J1", "J2"):
+        item_issue(sm[f"B.desc.{f}"], MISSING, reason="empty group")
+    for field in ("J1", "J2"):
+        item_ok(sm[f"A.K.{field}"], 0, flags=("NO_HITS", DESC))
+        item_issue(sm[f"A.zero.{field}"], OUT, reason="not a conditional design")
+        item_issue(sm[f"B.K.{field}"], MISSING, reason="empty group")
+        item_issue(sm[f"B.zero.{field}"], OUT, reason="not a conditional design")
+        item_ok(sm[f"pop.K.{field}"], 0, flags=("NO_HITS",))
+        item_ok(sm[f"pop.zero.{field}"], 1, flags=("NO_HITS",))
+    item_ok(sm["pop.Y"], Q(0), flags=("SINGLE_GROUP_DRAW",))
+    item_ok(sm["pop.V"], Q(0), flags=("SINGLE_GROUP_DRAW",))
+    item_ok(sm["pop.W.Y"], Q(0), flags=("SINGLE_GROUP_DRAW",))
+    item_ok(sm["pop.J1"], Q(0), flags=("SINGLE_GROUP_DRAW",))
+    item_ok(sm["pop.J2"], Q(0), flags=("SINGLE_GROUP_DRAW",))
+    item_ok(sm["batch.units"], 100)
+    cm = r4.compare(sm)
+    assert set(cm) == compare_keys(pm)
+    for key in compare_keys(pm):
+        if ".grid." in key:
+            item_issue(cm[key], MISSING, reason="no grid")
+        elif key.startswith("pop.zero."):
+            item_ok(cm[key], 1, flags=("NO_HITS", "SAMPLING_ZERO"))
+        else:
+            assert cm[key].status == OK, (key, cm[key])
+    item_ok(cm["pop.continuous.error.Y"], -Q(539, 1500))
+
+    sm_del = summ(pm, rows_a[:-1], r=0)
+    assert set(sm_del.items) == summary_keys(pm)
+    for f in ("Y", "J1", "J2"):
+        item_ok(sm_del[f"pop.desc.{f}"], Q(0), flags=(DESC,))
+    for field in ("J1", "J2"):
+        item_issue(sm_del[f"pop.K.{field}"], MISSING, reason="planned rows absent")
+        item_issue(sm_del[f"pop.zero.{field}"], MISSING, reason="planned rows absent")
+    for key in ("pop.Y", "pop.V", "pop.J1", "pop.J2", "batch.units"):
+        item_issue(sm_del[key], MISSING, reason="planned rows absent")
+    cm_del = r4.compare(sm_del)
+    for key in compare_keys(pm):
+        item_issue(cm_del[key], MISSING, reason="planned rows absent")
+    repm = r4.repeat(pm, {0: cm_del, 1: cm}, planned=2)
+    assert repm.completed == 2 and repm.failed == 0 and repm.unexecuted == 0
+    assert repm.available["pop.Y"] == 1
+    item_issue(repm.series["pop.Y"][0], MISSING, reason="planned rows absent")
+    assert repm.series["pop.Y"][1].status == OK
+    item_issue(repm.items["pop.mean.Y"], MISSING,
+               reason="incomplete planned series")
+
+    # 7d all-hit variant and Y contradiction on first pair B
+    pc = make_plan(design="C", n=4, w=Q(1, 2), m=100, basis="L", source="src")
+    mid = 197 * a
+    d2 = [mkrow(0, "A", high, high, pair=0),
+          mkrow(1, "B", mid, high, pair=0),
+          mkrow(2, "A", high, high, pair=1),
+          mkrow(3, "B", high, high, pair=1)]
+    sd = summ(pc, d2)
+    assert set(sd.items) == summary_keys(pc)
+    high_y = high * high + 2
+    mid_y = mid * mid + 2
+    assert high_y > Q(9, 4) and mid_y > Q(9, 4)
+    item_ok(sd["A.desc.Y"], high_y, flags=(DESC,))
+    item_ok(sd["B.desc.Y"], (mid_y + high_y) / 2, flags=(DESC,))
+    for g in ("A", "B"):
+        for field in ("J1", "J2"):
+            item_ok(sd[f"{g}.desc.{field}"], Q(1), flags=(DESC,))
+            item_ok(sd[f"{g}.K.{field}"], 2, flags=("ALL_HITS", DESC))
+            item_issue(sd[f"{g}.zero.{field}"], CONFLICT,
+                       reason="pair coordinates differ")
+        for k in (f"{g}.Y", f"{g}.V", f"{g}.W.Y", f"{g}.J1", f"{g}.J2"):
+            item_issue(sd[k], CONFLICT, reason="pair coordinates differ")
+    for key in ("D.Y", "pop.Y", "pop.V", "pair.cov.Y", "pair.n",
+                "D.correction", "batch.units"):
+        item_issue(sd[key], CONFLICT, reason="pair coordinates differ")
+    cd = r4.compare(sd)
+    for key in compare_keys(pc):
+        item_issue(cd[key], CONFLICT, reason="pair coordinates differ")
+
+    d2_bad = list(d2)
+    d2_bad[1] = Row(1, "B", mid, high, Q(1), 0)
+    assert Q(1) != resp("B", mid, high) == mid_y
+    sb = summ(pc, d2_bad)
+    assert set(sb.items) == summary_keys(pc)
+    item_ok(sb["A.desc.Y"], high_y, flags=(DESC,))
+    item_ok(sb["A.K.J1"], 2, flags=("ALL_HITS", DESC))
+    item_issue(sb["A.Y"], CONFLICT, reason="pair coordinates differ")
+    item_issue(sb["A.zero.J1"], CONFLICT, reason="pair coordinates differ")
+    for key in list(sb.items):
+        if key.startswith("B."):
+            item_issue(sb[key], INVALID,
+                       reason="coordinate, grid or deterministic response")
+    for key in ("D.Y", "pop.Y", "pair.cov.Y", "pair.n", "batch.units"):
+        item_issue(sb[key], INVALID,
+                   reason="coordinate, grid or deterministic response")
+    cb = r4.compare(sb)
+    for key in compare_keys(pc):
+        if key.startswith("A."):
+            item_issue(cb[key], CONFLICT, reason="pair coordinates differ")
+        else:
+            item_issue(cb[key], INVALID,
+                       reason="coordinate, grid or deterministic response")
+
+    # 7 other rejections with reason location checks
+    # single row degrees of freedom
+    for design in ("S", "C"):
+        p2 = make_plan(design=design, n=2, w=Q(1, 2), basis="L", source="src")
+        if design == "C":
+            rows2 = [mkrow(0, "A", 1, Q(49, 50), pair=0),
+                     mkrow(1, "B", 1, Q(49, 50), pair=0)]
+        else:
+            rows2 = [mkrow(0, "A", 1, Q(49, 50)),
+                     mkrow(1, "B", 1, Q(49, 50))]
+        s2 = summ(p2, rows2)
+        assert set(s2.items) == summary_keys(p2)
+        for g in ("A", "B"):
+            item_issue(s2[f"{g}.V"], MISSING, reason="n < 2")
+            item_issue(s2[f"{g}.W.Y"], MISSING, reason="n < 2")
+            item_issue(s2[f"{g}.s2.J1"], MISSING, reason="n < 2")
+            item_issue(s2[f"{g}.s2.J2"], MISSING, reason="n < 2")
+        for key in ("pair.cov.Y", "D.W.Y", "pop.W.Y", "D.correction",
+                    "pop.V", "pop.V_alt"):
+            item_issue(s2[key], MISSING, reason="k < 2")
+        item_ok(s2["D.Y"], Q(2))
+        item_ok(s2["pop.Y"], Q(2))
+        c2 = r4.compare(s2)
+        item_issue(c2["A.V"], MISSING, reason="n < 2")
+        item_issue(c2["A.W.Y"], MISSING, reason="n < 2")
+        item_issue(c2["pop.W.Y"], MISSING, reason="k < 2")
+
+    # selective and global failure
+    pf = make_plan(design="C", n=8, w=Q(1, 2), basis="L", source="src")
+    fullf = f4_rows("C")
+    bkey = next(x.key for x in fullf if x.group == "B")
+    sfail = summ(pf, fullf, failures=(Failure(bkey, "B", "boom"),))
+    assert set(sfail.items) == summary_keys(pf)
+    item_ok(sfail["A.Y"], Q(25, 16))
+    item_ok(sfail["B.desc.Y"], Q(33, 16), flags=(DESC,))
+    for key in ("B.Y", "B.V", "B.W.Y", "B.K.J1", "B.zero.J1",
+                "D.Y", "pop.Y", "pair.cov.Y", "pair.n", "batch.units"):
+        item_issue(sfail[key], MISSING, reason="boom")
+    cfail = r4.compare(sfail)
+    assert cfail["A.Y"].status == OK
+    item_issue(cfail["B.Y"], MISSING, reason="boom")
+    item_issue(cfail["D.Y"], MISSING, reason="boom")
+    sglob = summ(pf, fullf, failures=(Failure(bkey, None, "all"),))
+    for g in ("A", "B"):
+        assert sglob[f"{g}.desc.Y"].status == OK
+        assert sglob[f"{g}.desc.Y"].flags == (DESC,)
+        for k in (f"{g}.Y", f"{g}.V", f"{g}.W.Y", f"{g}.K.J1",
+                  f"{g}.zero.J1", f"{g}.K.J2", f"{g}.zero.J2"):
+            item_issue(sglob[k], MISSING, reason="all")
+    for key in ("D.Y", "pop.Y", "pair.cov.Y", "pair.n", "batch.units"):
+        item_issue(sglob[key], MISSING, reason="all")
+
+    # unknown/nominal design descriptive only, no design inference
+    f4s = f4_rows("S")
+    for design in (None, "unknown", "nominal"):
+        pu = make_plan(design=design, n=8, w=Q(1, 2), basis="L", source="src")
+        su = summ(pu, f4s)
+        assert set(su.items) == summary_keys(pu)
+        for key, item in su.items.items():
+            if ".desc." in key:
+                assert item.status == OK and DESC in item.flags, (design, key, item)
+            elif ".K." in key:
+                assert item.status == OK and DESC in item.flags, (design, key, item)
+            elif item.status == OK:
+                assert False, (design, key, item)
+            else:
+                assert item.status == MISSING, (design, key, item)
+                assert "sampling design or basis absent" in item.reason
+        cu = r4.compare(su)
+        for key in compare_keys(pu):
+            item_issue(cu[key], MISSING, reason="sampling design or basis absent")
+
+    # dependence contradictory to iid / S shared
+    p0 = make_plan(design="I", n=3, condition="P0", basis="L")
+    rows_p0 = [mkrow(0, "P0", 0, 0), mkrow(1, "P0", Q(1, 2), 0),
+               mkrow(2, "P0", 1, 0)]
+    for kw in ({"dependent": True}, {"shared": True}):
+        pd = replace(p0, **kw)
+        sd0 = summ(pd, rows_p0)
+        assert set(sd0.items) == summary_keys(pd)
+        item_ok(sd0["P0.desc.Y"], Q(5, 12), flags=(DESC,))
+        for key in ("P0.Y", "P0.V", "P0.W.Y", "P0.Y2", "batch.units"):
+            item_issue(sd0[key], CONFLICT, reason="dependence contradicts design")
+        cd0 = r4.compare(sd0)
+        for key in compare_keys(pd):
+            item_issue(cd0[key], CONFLICT, reason="dependence contradicts design")
+    ps = make_plan(design="S", n=8, w=Q(1, 2), basis="L", source="src")
+    pss = replace(ps, shared=True)
+    sss = summ(pss, f4s)
+    assert set(sss.items) == summary_keys(pss)
+    item_ok(sss["A.desc.Y"], Q(25, 16), flags=(DESC,))
+    for g in ("A", "B"):
+        for field in ("J1", "J2"):
+            item_ok(sss[f"{g}.K.{field}"],
+                    F4_K1[g] if field == "J1" else F4_K2[g],
+                    flags=(DESC,))
+            item_issue(sss[f"{g}.zero.{field}"], CONFLICT,
+                       reason="dependence contradicts design")
+    for key in ("A.Y", "B.Y", "D.Y", "pop.Y", "pair.cov.Y", "batch.units"):
+        item_issue(sss[key], CONFLICT, reason="dependence contradicts design")
+    css = r4.compare(sss)
+    for key in compare_keys(pss):
+        item_issue(css[key], CONFLICT, reason="dependence contradicts design")
+
+    # duplicate row key, illegal/unsupported weight, negative N, odd quota,
+    # non-simulation target
+    pdup = make_plan(design="I", n=3, condition="P0", basis="L")
+    rows_dup = [mkrow(0, "P0", 0, 0), mkrow(0, "P0", Q(1, 2), 0),
+                mkrow(1, "P0", 1, 0)]
+    sdup = summ(pdup, rows_dup)
+    assert set(sdup.items) == summary_keys(pdup)
+    for key, item in sdup.items.items():
+        item_issue(item, INVALID, reason="invalid or duplicate key")
+    cdup = r4.compare(sdup)
+    for key in compare_keys(pdup):
+        item_issue(cdup[key], INVALID, reason="invalid or duplicate key")
+
+    # illegal probability and legal unsupported weight (M)
+    for w, status, reason in ((Q(3, 2), INVALID, "weight type or range"),
+                              (Q(3, 4), OUT, "unsupported weight")):
+        pw = make_plan(design="M", n=2, w=w, basis="L", source="src")
+        rows_m = [mkrow(0, "A", 0, 0), mkrow(1, "B", 1, 1)]
+        sw = summ(pw, rows_m)
+        assert set(sw.items) == summary_keys(pw)
+        item_ok(sw["A.desc.Y"], Q(0), flags=(DESC,))
+        item_issue(sw["A.zero.J1"], status, reason=reason)
+        item_issue(sw["pop.Y"], status, reason=reason)
+        item_issue(sw["pop.zero.J1"], status, reason=reason)
+        cw = r4.compare(sw)
+        for key in compare_keys(pw):
+            item_issue(cw[key], status, reason=reason)
+    # legal unsupported weight for fixed S also keeps D valid
+    psu = make_plan(design="S", n=8, w=Q(3, 4), basis="L", source="src")
+    ssu = summ(psu, f4s)
+    assert set(ssu.items) == summary_keys(psu)
+    item_ok(ssu["A.Y"], Q(25, 16))
+    item_ok(ssu["B.Y"], Q(33, 16))
+    item_ok(ssu["D.Y"], Q(1, 2))
+    item_ok(ssu["pop.desc.Y"], Q(29, 16), flags=(DESC,))
+    for key in ("pop.Y", "pop.V", "pop.W.Y", "pop.J1", "pop.J2"):
+        item_issue(ssu[key], OUT, reason="unsupported weight")
+    item_ok(ssu["pop.zero.J1"], 0, flags=())
+    csu = r4.compare(ssu)
+    for key in compare_keys(psu):
+        if key.startswith("pop.") and not key.startswith("pop.zero."):
+            item_issue(csu[key], OUT, reason="unsupported weight")
+        elif ".grid." in key:
+            item_issue(csu[key], MISSING, reason="no grid")
+        else:
+            assert csu[key].status == OK, (key, csu[key])
+
+    # negative N
+    pn = make_plan(design="I", n=-1, condition="P0", basis="L")
+    sn = summ(pn, [mkrow(0, "P0", 0, 0)])
+    assert set(sn.items) == summary_keys(pn)
+    for key, item in sn.items.items():
+        item_issue(item, INVALID, reason="budget or quota")
+    cn = r4.compare(sn)
+    for key in compare_keys(pn):
+        item_issue(cn[key], INVALID, reason="budget or quota")
+
+    # odd S/C quota
+    for design in ("S", "C"):
+        po = make_plan(design=design, n=3, w=Q(1, 2), basis="L", source="src")
+        rows_o = f4_rows("S")[:2]
+        so = summ(po, rows_o)
+        assert set(so.items) == summary_keys(po)
+        for key, item in so.items.items():
+            item_issue(item, INVALID, reason="budget or quota")
+        co = r4.compare(so)
+        for key in compare_keys(po):
+            item_issue(co[key], INVALID, reason="budget or quota")
+
+    # non-simulation target
+    pt = make_plan(design="I", n=3, condition="P0", basis="L",
+                   target="experiment")
+    st = summ(pt, rows_p0)
+    assert set(st.items) == summary_keys(pt)
+    for key, item in st.items.items():
+        item_issue(item, OUT, reason="non-simulation", target="experiment")
+    ct = r4.compare(st)
+    for key in compare_keys(pt):
+        item_issue(ct[key], OUT, reason="non-simulation", target="experiment")
+
+
+# ---------------------------------------------------------------------------
+# G: 8 replay of 11 first batches with global-state wrapper + 3 event fixtures
+# ---------------------------------------------------------------------------
+
+VER04_CONFIGS = [
+    ("I", "P0", None, 100),
+    ("I", "P1", None, 100),
+    ("I", "A", None, 100),
+    ("I", "B", None, 100),
+    ("M", None, Q(1, 2), 100),
+    ("M", None, Q(9, 10), 100),
+    ("S", None, Q(1, 2), 100),
+    ("S", None, Q(9, 10), 100),
+    ("C", None, Q(1, 2), 100),
+    ("C", None, Q(9, 10), 100),
+    ("I", "A", None, 32),
+]
+
+
+def _independent_replay(design, condition, w, m, seed):
+    rng = random.Random(seed)
+    draws = []
+    rows = []
+
+    def draw(k):
+        v = rng.randrange(k)
+        draws.append(v)
+        return v
+
+    def coordinate():
+        s = draw(2)
+        idx = draw(m)
+        return Q((2 * s - 1) * (2 * idx + 1), 2 * m)
+
+    ndraw = 100 // 2 if design == "C" else 100
+    for i in range(ndraw):
+        if design == "M":
+            digit = draw(10)
+            groups = ("A" if digit < (5 if w == Q(1, 2) else 9) else "B",)
+        elif design == "S":
+            groups = ("A" if i < 50 else "B",)
+        elif design == "C":
+            groups = ("A", "B")
+        else:
+            groups = (condition,)
+        x, z = coordinate(), coordinate()
+        for g in groups:
+            rows.append(Row(len(rows), g, x, z, resp(g, x, z),
+                            i if design == "C" else None))
+    return rows, tuple(draws)
+
+
+def test_ver04_g_replay_all_11_global_state_and_event_fixtures():
+    all_seeds = [1700000 + 10000 * i + 1000 * j + r
+                 for i in range(11) for j in range(3) for r in range(100)]
+    assert len(all_seeds) == len(set(all_seeds)) == 3300
+    for i, cfg in enumerate(VER04_CONFIGS):
+        design, condition, w, m = cfg
+        p = r4.cell(i, 0)
+        assert type(p) is r4.Plan and p.version == VERSION
+        assert (p.design, p.n, p.condition, p.w, p.m) == (design, 100, condition, w, m)
+        seed = r4.seed_for(i, 0, 0)
+        assert type(seed) is int and seed == 1700000 + 10000 * i
+        state = random.getstate()
+        b = r4.generate(p, seed, 0)  # only j=r=0 for each of the 11 fixed i
+        assert random.getstate() == state
+        assert type(b) is r4.Batch and b.plan == p
+        assert b.r == 0 and b.seed == seed and b.failures == ()
+        expected_rows, expected_draws = _independent_replay(
+            design, condition, w, m, seed)
+        assert b.draws == expected_draws
+        assert len(b.rows) == len(expected_rows)
+        for got, exp in zip(b.rows, expected_rows):
+            assert type(got) is Row
+            assert type(got.key) is int and got.key == exp.key
+            assert type(got.group) is str and got.group == exp.group
+            assert type(got.x) is Q and got.x == exp.x
+            assert type(got.z) is Q and got.z == exp.z
+            assert type(got.y) is Q and got.y == exp.y
+            assert got.pair == exp.pair
+            if design == "C":
+                assert type(got.pair) is int
+            else:
+                assert got.pair is None
+            # row event results have native int types and exact values
+            if condition not in ("P0", "P1"):
+                e = sample.events(got.y)
+                assert type(e) is tuple and len(e) == 2
+                assert type(e[0]) is int and type(e[1]) is int
+                assert e == ev(resp(got.group, got.x, got.z))
+        s = r4.summarize(b)
+        assert set(s.items) == summary_keys(p)
+        for key, item in s.items.items():
+            if item.status == OK:
+                assert type(item.value) in (int, Q)
+                if key.endswith((".K.J1", ".K.J2", ".zero.J1", ".zero.J2")):
+                    assert type(item.value) is int
+            elif key.endswith((".K.J1", ".K.J2", ".zero.J1", ".zero.J2")):
+                assert item.value is None
+        c = r4.compare(s)
+        assert set(c) == compare_keys(p)
+        for key, item in c.items():
+            if item.status == OK:
+                assert type(item.value) in (int, Q)
+                if ".zero." in key:
+                    assert type(item.value) is int
+            else:
+                assert item.value is None
+        if i in (7, 9):
+            # S/C w=9/10: equal-row description differs from weighted target
+            for f in ("Y", "J1", "J2"):
+                a_vals = [resp("A", x.x, x.z) if f == "Y"
+                          else ev(resp("A", x.x, x.z))[0 if f == "J1" else 1]
+                          for x in expected_rows if x.group == "A"]
+                b_vals = [resp("B", x.x, x.z) if f == "Y"
+                          else ev(resp("B", x.x, x.z))[0 if f == "J1" else 1]
+                          for x in expected_rows if x.group == "B"]
+                ma = sum(Q(v) for v in a_vals) / 50
+                mb = sum(Q(v) for v in b_vals) / 50
+                assert s[f"pop.desc.{f}"].value == (ma + mb) / 2
+                assert s[f"pop.{f}"].value == Q(9, 10) * ma + Q(1, 10) * mb
+
+    # Input 3 event fixtures: four rows per strict event condition
+    for group in ("A", "B"):
+        q = TAIL[group]
+        coords = [(Q(0), Q(0)), (Q(1), Q(1 - q)),
+                  (Q(1, 2), Q(1)), (Q(1), Q(1))]
+        ys = [resp(group, x, z) for x, z in coords]
+        es = [ev(y) for y in ys]
+        assert ys == [Q(0), Q(1), Q(9, 4), Q(3)]
+        assert es == [(0, 0), (0, 0), (1, 0), (1, 1)]
+        for y, e in zip(ys, es):
+            out = sample.events(y)
+            assert out == e and type(out) is tuple
+            assert type(out[0]) is int and type(out[1]) is int
+        p2 = make_plan(design="I", n=2, condition=group, basis="L")
+        first2 = [mkrow(0, group, *coords[0]), mkrow(1, group, *coords[1])]
+        sfb = summ(p2, first2)
+        assert set(sfb.items) == summary_keys(p2)
+        for field in ("J1", "J2"):
+            item_ok(sfb[f"{group}.K.{field}"], 0, flags=("NO_HITS",))
+            item_ok(sfb[f"{group}.zero.{field}"], 1, flags=("NO_HITS",))
+        cfb = r4.compare(sfb)
+        for field in ("J1", "J2"):
+            item_ok(cfb[f"{group}.zero.{field}"], 1,
+                    flags=("NO_HITS", "SAMPLING_ZERO"))
+        # two distinct keys with identical (1,1): both events hit in both rows
+        same = [mkrow(0, group, 1, 1), mkrow(1, group, 1, 1)]
+        ss = summ(p2, same)
+        assert set(ss.items) == summary_keys(p2)
+        for field in ("J1", "J2"):
+            item_ok(ss[f"{group}.K.{field}"], 2, flags=("ALL_HITS",))
+            item_ok(ss[f"{group}.zero.{field}"], 0, flags=("ALL_HITS",))
+        css = r4.compare(ss)
+        for field in ("J1", "J2"):
+            item_ok(css[f"{group}.zero.{field}"], 0, flags=("ALL_HITS",))
+
+    diag = sample.t_support_diagnostic()
+    assert type(diag) is str and diag == "IMPOSSIBLE_EVENT"
+
+
+# ---------------------------------------------------------------------------
+# H: independent moments / direct integrals / weight bias / dependencies
+# ---------------------------------------------------------------------------
+
+def _raw_continuous(group):
+    # returns [E[Y^k] for k=0..4]
+    if group in ("P0", "P1"):
+        b = 1 if group == "P1" else 0
+        out = [Q(1)]
+        for k in range(1, 5):
+            s = Q(0)
+            for j in range(0, k + 1, 2):
+                s += Q(comb(k, j)) * (b ** j) * Q(1, (2 * (k - j) + j + 1) * (j + 1))
+            out.append(s)
+        return out
+    q = TAIL[group]
+    out = [Q(1)]
+    for k in range(1, 5):
+        # non-tail X^{2k} plus tail X^2+2 difference
+        base = Q(1, 2 * k + 1)
+        tail = Q(0)
+        for j in range(1, k + 1):
+            tail += Q(comb(k, j)) * (2 ** j) * Q(1, 2 * (k - j) + 1)
+        out.append(base + q * tail)
+    return out
+
+
+def _central(raw):
+    m1 = raw[1]
+    var = raw[2] - m1 * m1
+    m4 = raw[4] - 4 * m1 * raw[3] + 6 * m1 * m1 * raw[2] - 3 * m1 ** 4
+    return Q(m1), Q(var), Q(m4)
+
+
+def test_ver04_h_moments_direct_integrals_weight_bias_and_dependencies():
+    # Group 1 n=2 all four I conditions and both M weights; 100/400 scaling
+    for group in ("P0", "P1", "A", "B"):
+        raw = _raw_continuous(group)
+        m1, var, m4 = _central(raw)
+        if group == "P0":
+            assert (m1, var, m4) == (Q(1, 3), Q(4, 45), Q(16, 945))
+        if group == "P1":
+            assert (var, m4) == (Q(1, 5), Q(709, 4725))
+        for n in (2, 100, 400):
+            p = make_plan(design="I", n=n, condition=group, basis="L")
+            ref = r4.reference(p)
+            item_ok(ref[f"{group}.Y"], m1)
+            item_ok(ref[f"{group}.V"], var)
+            item_ok(ref[f"{group}.m4"], m4)
+            item_ok(ref[f"{group}.W.Y"], var / n)
+            wv = (m4 - Q(n - 3, n - 1) * var * var) / n
+            item_ok(ref[f"{group}.W.V"], wv)
+            if n == 2:
+                # direct difference-squared moments
+                ed2 = 2 * var
+                ed4 = 2 * m4 + 6 * var * var
+                assert ed2 / 2 == var
+                assert (ed4 - ed2 * ed2) / 4 == (m4 + var * var) / 2 == wv
+            if group in ("A", "B"):
+                q = TAIL[group]
+                item_ok(ref[f"{group}.J1"], q)
+                item_ok(ref[f"{group}.J2"], q / 2)
+                item_ok(ref[f"{group}.W.J1"], q * (1 - q) / n)
+                item_ok(ref[f"{group}.W.J2"], (q / 2) * (1 - q / 2) / n)
+                item_ok(ref[f"{group}.miss.J1"], (1 - q) ** n)
+                item_ok(ref[f"{group}.miss.J2"], (1 - q / 2) ** n)
+    rawA, rawB = _raw_continuous("A"), _raw_continuous("B")
+    for w in WEIGHTS:
+        rawP = [w * a + (1 - w) * b for a, b in zip(rawA, rawB)]
+        m1, var, m4 = _central(rawP)
+        for n in (2, 100, 400):
+            p = make_plan(design="M", n=n, w=w, basis="L", source="src")
+            ref = r4.reference(p)
+            item_ok(ref["pop.Y"], m1)
+            item_ok(ref["pop.V"], var)
+            item_ok(ref["pop.m4"], m4)
+            item_ok(ref["pop.W.Y"], var / n)
+            wv = (m4 - Q(n - 3, n - 1) * var * var) / n
+            item_ok(ref["pop.W.V"], wv)
+            if n == 2:
+                assert (2 * m4 + 6 * var * var - (2 * var) ** 2) / 4 == wv
+            p1 = w * Q(1, 100) + (1 - w) * Q(1, 25)
+            p2 = w * Q(1, 200) + (1 - w) * Q(1, 50)
+            item_ok(ref["pop.J1"], p1)
+            item_ok(ref["pop.J2"], p2)
+            item_ok(ref["pop.W.J1"], p1 * (1 - p1) / n)
+            item_ok(ref["pop.W.J2"], p2 * (1 - p2) / n)
+            item_ok(ref["pop.miss.J1"], (1 - p1) ** n)
+            item_ok(ref["pop.miss.J2"], (1 - p2) ** n)
+
+    # Group 4 continuous C direct pair-difference / covariance integration
+    qA, qB = Q(1, 100), Q(1, 25)
+    r = qB - qA
+    ed = 2 * r
+    ed2 = 4 * r
+    vard = ed2 - ed * ed
+    muA, muB = Q(1, 3) + 2 * qA, Q(1, 3) + 2 * qB
+    ey2_cross = Q(1, 5) + Q(2, 3) * (qA + qB) + 4 * qA
+    cov_y = ey2_cross - muA * muB
+    varA = Q(4, 45) + 4 * qA * (1 - qA)
+    varB = Q(4, 45) + 4 * qB * (1 - qB)
+    p1A, p1B, p2A, p2B = qA, qB, qA / 2, qB / 2
+    covJ1 = p1A * (1 - p1B)
+    covJ2 = p2A * (1 - p2B)
+    for w in WEIGHTS:
+        pC = make_plan(design="C", n=100, w=w, basis="L", m=None, source="src")
+        ref = r4.reference(pC)
+        item_ok(ref["D.Y"], ed)
+        item_ok(ref["D.W.Y"], vard / 50)
+        item_ok(ref["pair.cov.Y"], cov_y)
+        item_ok(ref["pop.Y"], w * muA + (1 - w) * muB)
+        item_ok(ref["D.J1"], p1B - p1A)
+        item_ok(ref["D.J2"], p2B - p2A)
+        item_ok(ref["pair.cov.J1"], covJ1)
+        item_ok(ref["pair.cov.J2"], covJ2)
+        item_ok(ref["D.W.J1"],
+                ((p1A * (1 - p1A)) + (p1B * (1 - p1B)) - 2 * covJ1) / 50)
+        item_ok(ref["D.W.J2"],
+                ((p2A * (1 - p2A)) + (p2B * (1 - p2B)) - 2 * covJ2) / 50)
+        item_ok(ref["pop.W.Y"],
+                (w * w * varA + (1 - w) ** 2 * varB
+                 + 2 * w * (1 - w) * cov_y) / 50)
+        item_ok(ref["pop.W.J1"],
+                (w * w * p1A * (1 - p1A) + (1 - w) ** 2 * p1B * (1 - p1B)
+                 + 2 * w * (1 - w) * covJ1) / 50)
+        item_ok(ref["pop.W.J2"],
+                (w * w * p2A * (1 - p2A) + (1 - w) ** 2 * p2B * (1 - p2B)
+                 + 2 * w * (1 - w) * covJ2) / 50)
+    # w=9/10 wrongly merging by equal quota has known positive bias
+    pM9 = make_plan(design="M", n=100, w=Q(9, 10), basis="L", source="src")
+    refM9 = r4.reference(pM9)
+    equal_y = (muA + muB) / 2
+    assert equal_y - refM9["pop.Y"].value == Q(3, 125)
+    assert (p1A + p1B) / 2 - refM9["pop.J1"].value == Q(3, 250)
+    assert (p2A + p2B) / 2 - refM9["pop.J2"].value == Q(3, 500)
+    pC9 = make_plan(design="C", n=100, w=Q(9, 10), basis="L", m=None, source="src")
+    refC9 = r4.reference(pC9)
+    pC5 = make_plan(design="C", n=100, w=Q(1, 2), basis="L", m=None, source="src")
+    refC5 = r4.reference(pC5)
+    assert refC5["pop.Y"].value - refC9["pop.Y"].value == Q(3, 125)
+    assert refC5["pop.J1"].value - refC9["pop.J1"].value == Q(3, 250)
+    assert refC5["pop.J2"].value - refC9["pop.J2"].value == Q(3, 500)
+
+    # Group 5 F4 common-input empirical pair moments and weight bias
+    pC8 = make_plan(design="C", n=8, w=Q(9, 10), basis="L", source="src")
+    rows8 = f4_rows("C")
+    s8 = summ(pC8, rows8)
+    assert set(s8.items) == summary_keys(pC8)
+    by_pair = {}
+    for row in rows8:
+        by_pair.setdefault(row.pair, {})[row.group] = row
+    for f, idx in (("Y", None), ("J1", 0), ("J2", 1)):
+        if f == "Y":
+            av = [resp("A", by_pair[k]["A"].x, by_pair[k]["A"].z) for k in range(4)]
+            bv = [resp("B", by_pair[k]["B"].x, by_pair[k]["B"].z) for k in range(4)]
+        else:
+            av = [ev(resp("A", by_pair[k]["A"].x, by_pair[k]["A"].z))[idx]
+                  for k in range(4)]
+            bv = [ev(resp("B", by_pair[k]["B"].x, by_pair[k]["B"].z))[idx]
+                  for k in range(4)]
+        dseq = [y - x for x, y in zip(av, bv)]
+        wseq = [Q(9, 10) * x + Q(1, 10) * y for x, y in zip(av, bv)]
+        md, vd, _ = mean_var(dseq)
+        mw, vw, _ = mean_var(wseq)
+        item_ok(s8[f"D.{f}"], md)
+        item_ok(s8[f"D.W.{f}"], vd / 4)
+        item_ok(s8[f"pop.{f}"], mw)
+        item_ok(s8[f"pop.W.{f}"], vw / 4)
+        ma = sum(Q(v) for v in av) / 4
+        mb = sum(Q(v) for v in bv) / 4
+        equal = (ma + mb) / 2
+        assert s8[f"pop.desc.{f}"].value == equal
+        expected_bias = Q(1, 5) if f == "Y" else Q(1, 10)
+        assert equal - mw == expected_bias
+        cov = sum((Q(x) - mean_var(av)[0]) * (Q(y) - mean_var(bv)[0])
+                  for x, y in zip(av, bv)) / 3
+        item_ok(s8[f"pair.cov.{f}"], cov)
+        if f != "Y":
+            for g in ("A", "B", "pop"):
+                hits = (sum(av) if g == "A" else sum(bv) if g == "B"
+                        else sum(av) + sum(bv))
+                item_ok(s8[f"{g}.K.{f}"], int(hits), flags=())
+    # S negative correction retained and marked; two-route population V
+    for w in WEIGHTS:
+        pS = make_plan(design="S", n=8, w=w, basis="L", source="src")
+        sS = summ(pS, f4_rows("S"))
+        item_ok(sS["pair.cov.Y"], 0, flags=("DESIGN_ZERO",))
+        dw = (Q(113, 64) + Q(129, 64)) / 4
+        item_ok(sS["D.W.Y"], dw)
+        corr = (Q(1, 2) ** 2) - dw
+        assert corr == Q(-89, 128)
+        item_ok(sS["D.correction"], corr, flags=("NEGATIVE_CORRECTION",))
+        exp_v = w * Q(113, 64) + (1 - w) * Q(129, 64) + w * (1 - w) * corr
+        item_ok(sS["pop.V"], exp_v, flags=("NEGATIVE_CORRECTION",))
+        item_ok(sS["pop.V_alt"], exp_v, flags=("NEGATIVE_CORRECTION",))
+        ysA = [resp("A", x.x, x.z) for x in f4_rows("S") if x.group == "A"]
+        ysB = [resp("B", x.x, x.z) for x in f4_rows("S") if x.group == "B"]
+        mA, vA, raw2A = mean_var(ysA)
+        mB, vB, raw2B = mean_var(ysB)
+        pop_y = w * mA + (1 - w) * mB
+        pop_w = sS["pop.W.Y"].value
+        raw_route = w * raw2A + (1 - w) * raw2B - pop_y ** 2 + pop_w
+        alt_route = w * vA + (1 - w) * vB + w * (1 - w) * corr
+        assert raw_route == alt_route == exp_v
+
+    # Group 6 fixed-design population V theoretical MSE refusal + grid biases
+    for design in ("S", "C"):
+        for w in WEIGHTS:
+            for m in (32, 100):
+                p = make_plan(design=design, n=100, w=w, m=m,
+                              basis="L", source="src")
+                ref = r4.reference(p)
+                item_issue(ref["pop.W.V"], OUT,
+                           reason="fixed-design W(V) not specified")
+                targ = r4.targets(p)
+                item_issue(targ.decomposition["pop.mse_cont.V"], OUT,
+                           reason="fixed-design W(V) not specified")
+                # S/C differences have no V estimand at all
+                assert "D.V" not in ref and "D.V" not in targ.continuous
+    # named grid facts m=32/100 from fresh enumeration
+    for m in (32, 100):
+        # enumerate signed grid atom values exactly
+        vs = [Q(s * (2 * l + 1), 2 * m) for l in range(m) for s in (-1, 1)]
+        def moment(k):
+            return sum(v ** (2 * k) for v in vs) / len(vs)
+        h = [Q(1), moment(1), moment(2), moment(3), moment(4)]
+        # E[Y^2] P0 grid = E[X^4] (Z irrelevant), P1 = E[X^4]+E[X^2]^2
+        mean_g = h[1]
+        v0 = h[2] - mean_g ** 2
+        m40 = h[4] - 4 * mean_g * h[3] + 6 * mean_g ** 2 * h[2] - 3 * mean_g ** 4
+        pP0 = make_plan(design="I", n=100, condition="P0", m=m, basis="L")
+        item_ok(r4.reference(pP0)["P0.m4"], Q(m40))
+        # P1 central fourth from exact raw moments
+        mp1 = h[1]
+        m2p1 = h[2] + h[1] ** 2
+        # E[Y^3] = E[X^6 + 3 X^4 Z^2] = E[X^6]+3E[X^4]E[Z^2]
+        m3p1 = h[3] + 3 * h[2] * h[1]
+        m4p1 = h[4] + 6 * h[3] * h[1] + h[2] ** 2
+        m4p1c = m4p1 - 4 * mp1 * m3p1 + 6 * mp1 ** 2 * m2p1 - 3 * mp1 ** 4
+        pP1 = make_plan(design="I", n=100, condition="P1", m=m, basis="L")
+        item_ok(r4.reference(pP1)["P1.m4"], Q(m4p1c))
+        v1 = m2p1 - mp1 ** 2
+        tp0 = r4.targets(pP0)
+        assert tp0.decomposition["P0.grid_bias.V"].value == v0 - Q(4, 45)
+        tp1 = r4.targets(pP1)
+        assert tp1.decomposition["P1.grid_bias.V"].value == v1 - Q(1, 5)
+        # events on grid
+        tailA = Q(sum(1 for v in vs if abs(v) > 1 - qA), len(vs))
+        tailB = Q(sum(1 for v in vs if abs(v) > 1 - qB), len(vs))
+        half_grid = Q(sum(1 for v in vs if abs(v) > Q(1, 2)), len(vs))
+        for g, tail in (("A", tailA), ("B", tailB)):
+            pE = make_plan(design="I", n=100, condition=g, m=m, basis="L")
+            refE = r4.reference(pE)
+            item_ok(refE[f"{g}.J1"], tail)
+            item_ok(refE[f"{g}.J2"], tail * half_grid)
+            pEc = make_plan(design="I", n=100, condition=g, m=m, basis="L")
+            tEc = r4.targets(pEc)
+            qg = TAIL[g]
+            assert tEc.decomposition[f"{g}.grid_bias.J1"].value == tail - qg
+            assert tEc.decomposition[f"{g}.grid_bias.J2"].value == tail * half_grid - qg / 2
+            mse_j2 = tail * half_grid * (1 - tail * half_grid) / 100 + (tail * half_grid - qg / 2) ** 2
+            assert tEc.decomposition[f"{g}.mse_cont.J2"].value == mse_j2
+
+    # Group 7b/d/r4 dependency locations (also checked in C/F, summarized here)
+    a = Q(1, 200)
+    high = 199 * a
+    p_dep = make_plan(design="C", n=8, w=Q(1, 2), basis="L", source="src")
+    s_dep = summ(replace(p_dep, w=None), f4_rows("C"))
+    item_ok(s_dep["D.Y"], Q(1, 2))
+    item_issue(s_dep["pop.Y"], MISSING, reason="weight absent")
+    item_ok(s_dep["pop.desc.Y"], Q(29, 16), flags=(DESC,))
+    item_ok(s_dep["pop.zero.J1"], 0, flags=())
+    # d bad row contradiction priority over event statistics
+    d_bad = [mkrow(0, "A", high, high, pair=0),
+             Row(1, "B", 197 * a, high, Q(1), 0),
+             mkrow(2, "A", high, high, pair=1),
+             mkrow(3, "B", high, high, pair=1)]
+    s_bad = summ(make_plan(design="C", n=4, w=Q(1, 2), m=100,
+                           basis="L", source="src"), d_bad)
+    item_issue(s_bad["B.desc.Y"], INVALID,
+               reason="coordinate, grid or deterministic response")
+    item_issue(s_bad["B.zero.J1"], INVALID,
+               reason="coordinate, grid or deterministic response")
+    item_issue(s_bad["D.Y"], INVALID,
+               reason="coordinate, grid or deterministic response")
+    # r4 duplicate pair member: repeated group fails locally; other group only
+    # descriptive; inferred quantities unavailable; description not H
+    r4_bad = _dup_rows("B")
+    s_r4 = summ(p_dep, r4_bad)
+    item_issue(s_r4["B.Y"], INVALID, reason="duplicate pair member")
+    item_issue(s_r4["A.Y"], INVALID, reason="duplicate pair member")
+    item_ok(s_r4["A.desc.Y"], Q(25, 16), flags=(DESC,))
+    c_r4 = r4.compare(s_r4)
+    for key in compare_keys(p_dep):
+        item_issue(c_r4[key], INVALID, reason="duplicate pair member")

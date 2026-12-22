@@ -1,0 +1,320 @@
+from fractions import Fraction
+from functools import lru_cache
+from numbers import Rational
+
+from src.sciuq.sample02 import upper, tail
+
+
+def _is_rational(x):
+    return isinstance(x, Rational) and not isinstance(x, bool)
+
+
+def _poly_mul(p, q):
+    out = [0] * (len(p) + len(q) - 1)
+    for i, a in enumerate(p):
+        if a:
+            for j, b in enumerate(q):
+                if b:
+                    out[i + j] += a * b
+    return out
+
+
+def _poly_pow(p, n):
+    result = [1]
+    base = list(p)
+    while n:
+        if n & 1:
+            result = _poly_mul(result, base)
+        n >>= 1
+        if n:
+            base = _poly_mul(base, base)
+    return result
+
+
+def _poly_sum_le(p, s):
+    if s < 0:
+        return 0
+    if s >= len(p) - 1:
+        return sum(p)
+    return sum(p[: s + 1])
+
+
+def ref_tail(block, n, s):
+    total = sum(block)
+    assert total > 0
+    coeffs = _poly_pow(list(block), n)
+    return Fraction(_poly_sum_le(coeffs, s), total ** n)
+
+
+def _mass4_blocks():
+    blocks = []
+    for c0 in range(5):
+        for c1 in range(5 - c0):
+            for c9 in range(5 - c0 - c1):
+                c10 = 4 - c0 - c1 - c9
+                v = [0] * 11
+                v[0], v[1], v[9], v[10] = c0, c1, c9, c10
+                while len(v) > 1 and v[-1] == 0:
+                    v.pop()
+                blocks.append(tuple(v))
+    assert len(blocks) == 35
+    return blocks
+
+
+TABLE1_BLOCKS = [
+    (1, 19),
+    (0, 1, 0, 3),
+    (3, 0, 1),
+    (0, 2),
+    (1, 0, 0, 1),
+] + _mass4_blocks()
+
+
+def test_tail_table1():
+    for block in TABLE1_BLOCKS:
+        max_score = len(block) - 1
+        for n in (1, 2, 4):
+            for s in range(0, max_score * n + 1):
+                got = tail(list(block), n, s)
+                assert _is_rational(got)
+                assert Fraction(got) == ref_tail(block, n, s)
+    tie = tail([1, 19], 1, 0)
+    assert _is_rational(tie)
+    assert Fraction(tie) == Fraction(1, 20)
+
+
+def reachable_scores(design, N, a):
+    if design in ("I", "M"):
+        return tuple(range(N + 1))
+    k = N // 2
+    return tuple(sorted({a * u + v for u in range(k + 1) for v in range(k + 1)}))
+
+
+def _update_best(best, dist, denom, theta, scores):
+    pref = []
+    acc = 0
+    for x in dist:
+        acc += x
+        pref.append(acc)
+    for s in scores:
+        num = pref[s] if s < len(pref) else acc
+        if 20 * num >= denom:
+            old = best[s]
+            if old is None or theta > old:
+                best[s] = theta
+
+
+@lru_cache(None)
+def ref_upper_all(design, N, a, scale):
+    scores = reachable_scores(design, N, a)
+    best = {s: None for s in scores}
+
+    if design in ("I", "M"):
+        denom = scale ** N
+        for i in range(scale + 1):
+            dist = _poly_pow([scale - i, i], N)
+            _update_best(best, dist, denom, Fraction(i, scale), scores)
+
+    elif design == "S":
+        k = N // 2
+        denom = scale ** (2 * k)
+        for i in range(scale + 1):
+            block_a = [0] * (a + 1)
+            block_a[0] = scale - i
+            block_a[a] = i
+            pow_a = _poly_pow(block_a, k)
+            for j in range(scale + 1):
+                dist = _poly_mul(pow_a, _poly_pow([scale - j, j], k))
+                theta = Fraction(a * i + j, (a + 1) * scale)
+                _update_best(best, dist, denom, theta, scores)
+
+    elif design == "C" and a == 1:
+        k = N // 2
+        denom = scale ** k
+        for i in range(scale + 1):          # x = i/scale
+            for j in range(i + 1):          # z = j/scale <= x
+                dist = _poly_pow([scale - i, i - j, j], k)
+                theta = Fraction(i + j, 2 * scale)
+                _update_best(best, dist, denom, theta, scores)
+
+    elif design == "C" and a == 9:
+        k = N // 2
+        D = 32 * scale
+        denom = D ** k
+        for L in range(D + 1):              # y = L/D
+            min_i = (L + 31) // 32
+            for j in range(L // 32 + 1):    # z = j/scale, Z = 32*j <= L
+                Z = 32 * j
+                xs = set(range(min_i * 32, D + 1, 32))
+                xs.add(L)                   # boundary x = y
+                for X in xs:
+                    block = [0] * 11
+                    block[0] = D - X
+                    block[1] = X - L
+                    block[9] = L - Z
+                    block[10] = Z
+                    dist = _poly_pow(block, k)
+                    theta = Fraction(X + 8 * L + Z, 10 * D)
+                    _update_best(best, dist, denom, theta, scores)
+    else:
+        raise ValueError((design, a))
+
+    assert all(v is not None for v in best.values())
+    return best
+
+
+def _check_common(res, budget):
+    assert isinstance(res.complete, bool)
+    assert isinstance(res.calls, int) and not isinstance(res.calls, bool)
+    assert 0 <= res.calls <= budget
+    assert _is_rational(res.lo) and _is_rational(res.hi)
+    lo, hi = Fraction(res.lo), Fraction(res.hi)
+    assert Fraction(0) <= lo <= hi <= Fraction(1)
+    return lo, hi
+
+
+def test_upper_table2_main():
+    seen = {}
+    for scale in (4, 8):
+        for N in (1, 2, 4):
+            for s in reachable_scores("I", N, None):
+                res = upper("I", N, s, a=None, scale=scale, budget=10000)
+                lo, hi = _check_common(res, 10000)
+                expected = ref_upper_all("I", N, None, scale)[s]
+                assert res.complete is True
+                assert lo == hi == expected
+                seen[("I", N, scale, s)] = (lo, hi)
+            for a in (1, 9):
+                for s in reachable_scores("M", N, a):
+                    res = upper("M", N, s, a=a, scale=scale, budget=10000)
+                    lo, hi = _check_common(res, 10000)
+                    expected = ref_upper_all("M", N, a, scale)[s]
+                    assert res.complete is True
+                    assert lo == hi == expected
+                    assert (lo, hi) == seen[("I", N, scale, s)]
+        for N in (2, 4):
+            for a in (1, 9):
+                for design in ("S", "C"):
+                    for s in reachable_scores(design, N, a):
+                        res = upper(design, N, s, a=a, scale=scale, budget=10000)
+                        lo, hi = _check_common(res, 10000)
+                        expected = ref_upper_all(design, N, a, scale)[s]
+                        assert res.complete is True
+                        assert lo == hi == expected
+
+
+def test_upper_budget_sweep_c9():
+    scale, N, a, s = 8, 4, 9, 9
+    expected = ref_upper_all("C", N, a, scale)[s]
+    full = upper("C", N, s, a=a, scale=scale, budget=10000)
+    lo, hi = _check_common(full, 10000)
+    assert full.complete is True
+    assert lo == hi == expected
+    full_calls = full.calls
+
+    for b in range(full_calls + 1):
+        res = upper("C", N, s, a=a, scale=scale, budget=b)
+        lo, hi = _check_common(res, b)
+        assert lo <= expected <= hi
+        if b == 0:
+            assert res.calls == 0
+        if b < full_calls:
+            assert res.complete is False
+        else:
+            assert res.complete is True
+            assert lo == hi == expected
+
+
+@lru_cache(None)
+def _ref_c9_scale4_s0(k):
+    D = 128
+    Dpow = pow(D, k)
+    best = None
+    for L in range(D + 1):
+        min_i = (L + 31) // 32
+        for j in range(L // 32 + 1):
+            Z = 32 * j
+            xs = set(range(min_i * 32, D + 1, 32))
+            xs.add(L)
+            for X in xs:
+                if 20 * pow(D - X, k) >= Dpow:
+                    theta = Fraction(X + 8 * L + Z, 10 * D)
+                    if best is None or theta > best:
+                        best = theta
+    return best
+
+
+@lru_cache(None)
+def _ref_c9_scale4_s250_k50():
+    D, k, s = 128, 50, 250
+    Dpow = pow(D, k)
+    bits = ((Dpow.bit_length() + 7) // 8) * 8
+    byte_len = bits // 8
+    total_bytes = (10 * k + 1) * byte_len
+
+    def feasible(X, L, Z):
+        w0, w1, w9, w10 = D - X, X - L, L - Z, Z
+        packed = w0 + (w1 << bits) + (w9 << (9 * bits)) + (w10 << (10 * bits))
+        num = pow(packed, k)
+        buf = num.to_bytes(total_bytes, "little")
+        tail_num = 0
+        for d in range(s + 1):
+            tail_num += int.from_bytes(buf[d * byte_len:(d + 1) * byte_len], "little")
+        return 20 * tail_num >= Dpow
+
+    best = Fraction(0)
+    for L in range(D, -1, -1):
+        min_i = (L + 31) // 32
+        for j in range(L // 32 + 1):
+            Z = 32 * j
+            if Fraction(D + 8 * L + Z, 10 * D) <= best:
+                continue
+            if not feasible(L, L, Z):
+                continue
+            xs = set(range(min_i * 32, D + 1, 32))
+            xs.add(L)
+            for X in sorted(xs, reverse=True):
+                theta = Fraction(X + 8 * L + Z, 10 * D)
+                if theta <= best:
+                    break
+                if X == L:
+                    best = theta
+                    break
+                if feasible(X, L, Z):
+                    best = theta
+                    break
+    return best
+
+
+def test_table4_non_equal_c():
+    start_cases = [
+        (50, Fraction(0), Fraction(22, 125)),
+        (200, Fraction(0), Fraction(11, 125)),
+        (800, Fraction(0), Fraction(11, 250)),
+    ]
+    known_s0 = {
+        50: Fraction(63, 1280),
+        200: Fraction(9, 1280),
+        800: Fraction(0),
+    }
+    for k, exp_lo, exp_hi in start_cases:
+        res = upper("C", 2 * k, 0, a=9, scale=4, budget=0)
+        lo, hi = _check_common(res, 0)
+        assert res.complete is False
+        assert res.calls == 0
+        assert lo == exp_lo and hi == exp_hi
+
+        expected_u = _ref_c9_scale4_s0(k)
+        assert expected_u == known_s0[k]
+        assert lo <= expected_u <= hi
+
+        full = upper("C", 2 * k, 0, a=9, scale=4, budget=10000)
+        flo, fhi = _check_common(full, 10000)
+        assert full.complete is True
+        assert flo == fhi == expected_u
+
+    expected_250 = _ref_c9_scale4_s250_k50()
+    res = upper("C", 100, 250, a=9, scale=4, budget=10000)
+    lo, hi = _check_common(res, 10000)
+    assert res.complete is True
+    assert lo == hi == expected_250

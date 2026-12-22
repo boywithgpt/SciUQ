@@ -44,6 +44,6 @@ X 控制每次都有的连续波动。只有 Z 落在两端窄区时，响应才
 
 ## 4. 提议的下一步
 
-先实现限定解析族，按[八组预定测试](../specifications/UQ-MULTI-01-r1.md)建立对照；再单独研究有限样本估计及排序稳定性。数值误差需同输入跨分辨率对照，后续再进到多时点联合事件和场。没有实际响应、偏差与观测证据，不声称应用有效性；本批不新增决策或模型演进功能。
+先实现限定解析族，按[八组预定测试](../../specifications/UQ-MULTI-01-r1.md)建立对照；再单独研究有限样本估计及排序稳定性。数值误差需同输入跨分辨率对照，后续再进到多时点联合事件和场。没有实际响应、偏差与观测证据，不声称应用有效性；本批不新增决策或模型演进功能。
 
-[统计推导](../statistics/UQ-MULTI-01-r1.md) · [文献及核查边界](../literature/UQ-MULTI-01-r1.md) · [任务书](../briefs/UQ-MULTI-01-r1.md) · [运行记录](../../ai_research/runs/UQ-MULTI-01-r1.md)
+[统计推导](../../statistics/UQ-MULTI-01-r1.md) · [文献及核查边界](../../literature/UQ-MULTI-01-r1.md) · [任务书](../../briefs/UQ-MULTI-01-r1.md) · [运行记录](../../../ai_research/runs/UQ-MULTI-01-r1.md)

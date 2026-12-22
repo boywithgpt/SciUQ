@@ -8,7 +8,7 @@ from pathlib import Path
 CONFIG = json.loads((Path(__file__).resolve().parents[1] / "opencode.json").read_text("utf-8"))
 OUTPUTS = {
     "director": ("research/briefs/t.md", "research/specifications/t.md", "research/reports/t.md",
-                 "ai_research/runs/t.md"),
+                 "ai_research/runs/t.md", "opencode.json"),
     "literature": ("research/literature/t.md",),
     "mathematics": ("research/mathematics/t.md",),
     "statistics": ("research/statistics/t.md",),
@@ -62,8 +62,28 @@ class ProjectPermissions(unittest.TestCase):
                 for path in paths:
                     self.assertEqual(decision(role, "edit", path),
                                      "allow" if owner == role else "deny", (role, path))
-            for path in ("opencode.json", "AGENTS.md", "docs/RESEARCH_PROTOCOL.md"):
+            for path in ("nested/opencode.json", "opencode.jsonc", "AGENTS.md", "docs/RESEARCH_PROTOCOL.md"):
                 self.assertEqual(decision(role, "edit", path), "deny", (role, path))
+        for path in (
+            "tests/verification/archive/evidence_uq_attr_01_r1.py.orig",
+            "tests/verification/archive/README.md",
+            "tests/verification/evidence_old.py.orig",
+        ):
+            for role in OUTPUTS:
+                self.assertEqual(decision(role, "edit", path), "deny", (role, path))
+
+    def test_director_move_tool(self):
+        command = ".venv/Scripts/python.exe -I -S ai_research/move_file.py"
+        for role in OUTPUTS:
+            self.assertEqual(decision(role, "shell", command) == "allow", role == "director", role)
+            for extra in (" --force", " ../other.py", "; echo x"):
+                self.assertNotEqual(decision(role, "shell", command + extra), "allow", role)
+            self.assertEqual(decision(role, "edit", "ai_research/move_file.py"), "deny")
+            self.assertEqual(decision(role, "edit", "ai_research/runs/move-request.md"),
+                             "allow" if role == "director" else "deny")
+        self.assertEqual(decision("director", "edit", "tests/verification/active/test_uq_x.py"), "deny")
+        for cmd in ("mv a b", "Move-Item a b", "git mv a b"):
+            self.assertEqual(decision("director", "shell", cmd), "deny")
 
     def test_sensitive_files(self):
         for name in (".env", ".env.local", ".ssh/id_rsa", "credentials.json", "secrets.txt"):
@@ -92,6 +112,18 @@ class ProjectPermissions(unittest.TestCase):
                                      role == owner, (role, command))
                     self.assertNotEqual(decision(role, "shell", command + " -p plugin"),
                                         "allow", (role, command))
+            for command in (
+                ".venv/Scripts/python.exe -m pytest tests/verification/active",
+                "python -m pytest tests/verification/active",
+                ".venv/Scripts/python.exe -m compileall -q tests/verification/active",
+                "python -m compileall -q tests/verification/active",
+            ):
+                self.assertEqual(decision(role, "shell", command) == "allow",
+                                 role == "verification", (role, command))
+                self.assertNotEqual(decision(role, "shell", command + " -p plugin"),
+                                    "allow", (role, command))
+                self.assertNotEqual(decision(role, "shell", command + "; echo x"),
+                                    "allow", (role, command))
 
     def test_public_research(self):
         for role in ("literature", "mathematics", "statistics", "reviewer"):
